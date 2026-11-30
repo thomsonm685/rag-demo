@@ -168,3 +168,33 @@ fails the same way:
   afterwards. `gh auth status` alone being green is not enough.
 - If someone reports "the marketplace add didn't work" or "the plugin list is empty",
   check `git ls-remote` against that marketplace repo before anything else.
+
+### Installing from Grimoire needs access to _two_ private repos
+
+Grimoire doesn't hold a copy of this plugin. Its `marketplace.json` points at this repo
+with a `git-subdir` source:
+
+```jsonc
+{
+  "name": "app-builder",
+  "source": {
+    "source": "git-subdir",
+    "url": "https://github.com/thomsonm685/MERN-TEMPLATE",
+    "path": "plugins/app-builder",
+  },
+}
+```
+
+So `/plugin install app-builder@grimoire` clones **MERN-TEMPLATE**, not Grimoire. Being a
+Grimoire collaborator is not enough — the same account needs access to this repo too. The
+`code-report` plugin is sourced the same way and fails the same way.
+
+This is the one link in the chain with no error message worth reading: a `git-subdir`
+install against a repo the installer can't see does not resolve, and the plugin simply
+never appears in their list. If someone says "I installed it but there's no `new-app`
+skill", that is this, and `git ls-remote` against **this** repo is the test.
+
+The version in Grimoire's catalog entry is only what the listing displays. The plugin's
+real version is `plugins/app-builder/.claude-plugin/plugin.json` in this repo, and
+`/plugin marketplace update` is what pulls a new one — so a catalog entry showing an older
+version does not mean teammates are stuck on it.
