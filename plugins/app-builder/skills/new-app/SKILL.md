@@ -59,7 +59,7 @@ place to catch a misunderstanding.
 
 A full run is roughly **8–15 minutes** of wall clock — most of it the download, the
 install, and the first database binary fetch, all of which happen while you talk to them.
-It makes network calls (one git clone, three npm installs, a MongoDB binary download on
+It makes **authenticated** network calls (one git clone of a private repo, three npm installs, a MongoDB binary download on
 the very first run ever) and writes files inside a new folder it creates.
 
 Building v1 afterwards, if they ask for it, is another 15–30 minutes.
@@ -72,8 +72,9 @@ Keep this visible and tick items off as you go — it survives context compactio
 
 ```
 Setting up <App Name>:
-- [ ] Phase 0 — Preflight: Node 20+, npm, git, and a local session
+- [ ] Phase 0 — Preflight: Node 20+, npm, git, GitHub access, and a local session
 - [ ] Phase 0.5 — Already inside a template clone? Build in place, don't re-clone
+      (and GitHub access stops mattering — nothing needs downloading)
 - [ ] Phase 1 — Name the app and choose where it lives
 - [ ] Phase 2 — Start the download + install in the BACKGROUND
 - [ ] Phase 3 — Interview: 10 plain-English questions
@@ -104,6 +105,7 @@ Setting up <App Name>:
 | `ARCHITECTURE.md` **in the new project**                                   | Only if you go on to build. The authoritative map of the template; it ships inside every generated app. Read it first.                                                                                  |
 | [reference/build-v1.md](reference/build-v1.md)                             | Only if you go on to build — build order, verification gates, starting both servers, the app handoff                                                                                                    |
 | [reference/build-patterns.md](reference/build-patterns.md)                 | Only if you go on to build — copy-ready code for the pieces the template lacks: API client, auth context, a CRUD resource                                                                               |
+| [reference/github-access.md](reference/github-access.md)                   | Phase 0 — the GitHub probe returned anything but `OK`. The template repo is private: sign-in flow, collaborator invites, installing `gh`, and the fallbacks                                             |
 | [reference/everstream-everagentic.md](reference/everstream-everagentic.md) | **Only if they name Everstream, Everagentic, MODUS, athlete insights, training plans or Instinct.** Dormant scaffolding ships in every app; leaving it alone is the right outcome of nearly every build |
 
 ---
@@ -111,7 +113,9 @@ Setting up <App Name>:
 ## The stack they are getting (for your reference, not theirs)
 
 Two independent npm projects in one folder, cloned from
-`https://github.com/thomsonm685/MERN-TEMPLATE.git` (public — no account or key needed):
+`https://github.com/thomsonm685/MERN-TEMPLATE.git` — a **private** repo, so the machine
+needs GitHub credentials and the account needs access to it
+([reference/github-access.md](reference/github-access.md)):
 
 - **backend/** — Node 20+, Express 5, MongoDB via Mongoose 8, TypeScript, Better Auth
   (cookie sessions), Zod-validated env, Pino logging, helmet/cors/rate-limiting wired.
@@ -128,6 +132,17 @@ any of that — extend it, and never hand-roll token storage; the session is an 
 
 ## Gotchas
 
+- **The template repo is private, so GitHub access is a Phase 0 gate.** `git ls-remote`
+  settles it in under a second. `NOT_SIGNED_IN` and `GH_ONLY` are a one-minute fix
+  (`! gh auth login`, answering **Yes** to "Authenticate Git with your GitHub
+  credentials?", or `gh auth setup-git`). `NO_ACCESS` needs a collaborator invite from the
+  repo owner — stop and say so rather than interviewing someone you can't build for.
+  Remember GitHub reports a private repo you can't see as **"not found"**, so that wording
+  never means the template is missing. Full flow in
+  [reference/github-access.md](reference/github-access.md).
+- **`gh auth login` is interactive — you cannot run it.** Ask them to type
+  `! gh auth login` into the chat box; the `!` prefix runs it in this session so you see
+  the result. The same goes for anything else that waits on a human.
 - **Check whether you are already inside a clone of the template** before cloning anything
   (Phase 0.5). People install the plugin by cloning this repo and then say "build me an app"
   right there; cloning again nests the template inside itself. `plugins/app-builder` present

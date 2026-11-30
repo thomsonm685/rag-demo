@@ -14,16 +14,39 @@ echo "node: $(node -v 2>/dev/null || echo MISSING)"
 echo "npm: $(npm -v 2>/dev/null || echo MISSING)"
 echo "git: $(git --version 2>/dev/null || echo MISSING)"
 echo "host: $(hostname) | cwd: $(pwd)"
+
+# The template repo is PRIVATE, so access is a preflight item, not a Phase 2 surprise.
+# ls-remote asks GitHub the same question a clone does, in under a second, and writes nothing.
+REPO=thomsonm685/MERN-TEMPLATE
+if GIT_TERMINAL_PROMPT=0 git ls-remote -q "https://github.com/$REPO.git" HEAD >/dev/null 2>&1; then
+  echo "github: OK (https)"
+elif GIT_SSH_COMMAND="ssh -o BatchMode=yes" git ls-remote -q "git@github.com:$REPO.git" HEAD >/dev/null 2>&1; then
+  echo "github: OK (ssh)"
+elif ! command -v gh >/dev/null 2>&1; then
+  echo "github: BLOCKED — no credentials and no gh CLI"
+elif ! gh auth status >/dev/null 2>&1; then
+  echo "github: NOT_SIGNED_IN"
+elif gh repo view "$REPO" --json viewerPermission >/dev/null 2>&1; then
+  echo "github: GH_ONLY — gh can see the repo but git has no credentials"
+else
+  echo "github: NO_ACCESS — signed in as $(gh api user --jq .login 2>/dev/null), not a collaborator"
+fi
 ```
 
 **What to look for:**
 
-| Result                        | Action                                                                                                              |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `node` missing or below v20   | Stop. Send them to <https://nodejs.org> for the "LTS" download, wait, re-check. See `reference/troubleshooting.md`. |
-| `npm` below v10               | Usually fixed by the same Node LTS install. `npm i -g npm` if not.                                                  |
-| `git` missing                 | Stop. On Mac, `xcode-select --install` triggers the official installer. On Windows, <https://git-scm.com>.          |
-| Host/cwd looks like a sandbox | You are in a cloud session. Say so now and ask them to reopen this in the desktop app or CLI. See the gotcha.       |
+| Result                        | Action                                                                                                                                                                        |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `node` missing or below v20   | Stop. Send them to <https://nodejs.org> for the "LTS" download, wait, re-check. See `reference/troubleshooting.md`.                                                           |
+| `npm` below v10               | Usually fixed by the same Node LTS install. `npm i -g npm` if not.                                                                                                            |
+| `git` missing                 | Stop. On Mac, `xcode-select --install` triggers the official installer. On Windows, <https://git-scm.com>.                                                                    |
+| Host/cwd looks like a sandbox | You are in a cloud session. Say so now and ask them to reopen this in the desktop app or CLI. See the gotcha.                                                                 |
+| `github:` anything but `OK`   | Stop before Phase 1. The template repo is private and nothing downloads without access. Each state has one fix — [reference/github-access.md](../reference/github-access.md). |
+
+**The GitHub check is a gate, not a warning.** `NOT_SIGNED_IN` and `GH_ONLY` are a
+one-minute fix and you carry on. `NO_ACCESS` means someone else has to invite them, so
+stop there and say so — an interview followed by "actually I can't set this up" is worse
+than the wait. Never start the Phase 2 download hoping it works out.
 
 **There is no database check.** The template starts its own MongoDB and Postgres from
 downloaded binaries (Phase 6), so there is nothing to install and nothing to detect.
@@ -92,7 +115,21 @@ Write a setup script and run it with `run_in_background: true`:
 cat > /tmp/app-builder-setup.sh <<'SETUP'
 set -e
 TARGET="$1"
-git clone --depth 1 https://github.com/thomsonm685/MERN-TEMPLATE.git "$TARGET"
+REPO=thomsonm685/MERN-TEMPLATE
+
+# Private repo: try each credential the machine might have, in the same order the Phase 0
+# preflight tested them. gh repo clone uses gh's own token, so it works even when plain
+# git has no credential helper configured.
+clone_template() {
+  GIT_TERMINAL_PROMPT=0 git clone --depth 1 "https://github.com/$REPO.git" "$1" && return 0
+  echo "  (https clone failed, trying ssh)"
+  GIT_SSH_COMMAND="ssh -o BatchMode=yes" git clone --depth 1 "git@github.com:$REPO.git" "$1" && return 0
+  echo "  (ssh clone failed, trying gh)"
+  command -v gh >/dev/null 2>&1 && gh repo clone "$REPO" "$1" -- --depth 1 && return 0
+  echo "APP_BUILDER_CLONE_FAILED"
+  return 1
+}
+clone_template "$TARGET"
 cd "$TARGET"
 rm -rf .git plugins .claude .claude-plugin docs/first-app.html scripts/install-plugins.sh
 rmdir scripts 2>/dev/null || true
@@ -107,7 +144,10 @@ bash /tmp/app-builder-setup.sh "<absolute path to target folder>"
 
 Notes on that script:
 
-- The clone is **HTTPS and the repo is public** — no SSH key, no GitHub account needed.
+- **The repo is private.** Phase 0 already proved this machine can reach it; the three
+  clone attempts cover HTTPS credentials, an SSH key, and `gh`'s own token, in that order.
+  If all three fail the script prints `APP_BUILDER_CLONE_FAILED` — grep for that as well
+  as the completion sentinel.
 - The `rm -rf` line strips everything that belongs to the template and not to their app:
   its git history, this plugin's own folder, the template's `refresh-docs` skill, its
   plugin marketplace manifest, the getting-started guide, and the plugin installer. All of
@@ -123,8 +163,11 @@ Notes on that script:
 Tell them one friendly line — _"I'm downloading the starter project in the background
 while we talk. Let's get into your idea."_ — and go straight to the interview.
 
-**If the clone fails** (no network, GitHub unreachable): say so plainly, retry once, then
-stop. Don't run an interview on a broken setup.
+**If the clone fails** after the preflight passed, it is a network problem or a revoked
+invitation, not a setup bug. Re-run the Phase 0 GitHub probe to find out which, say which
+one it was, retry once if it was the network, then stop. Don't run an interview on a broken
+setup, and don't re-run the clone against an access error — nothing on their machine will
+change the answer. [reference/github-access.md](../reference/github-access.md).
 
 ---
 
@@ -148,8 +191,9 @@ SETUP
 bash /tmp/app-builder-setup.sh "<absolute path to this folder>"
 ```
 
-Same strip list, same three installs, same sentinel — only the clone is skipped. Three
-things to know:
+Same strip list, same three installs, same sentinel — only the clone is skipped. **No
+GitHub access is needed on this path**, since the files are already on disk: a `github:`
+state other than `OK` in Phase 0 does not block an in-place build. Three things to know:
 
 - **The plugin you are running is in `plugins/app-builder`, and this deletes it.** That is
   correct: `claude plugin install` copied it into Claude Code's own plugin directory when

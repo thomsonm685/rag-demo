@@ -557,7 +557,37 @@
           Grimoire is a shared shelf of tools our team has built for Claude. Connecting to
           it is a one-off &mdash; you never do this again.
         </p>
-
+        <p>
+          The shelf is private, so Claude needs permission to read it &mdash; your GitHub
+          account has to be on the list. If you already use GitHub on this computer it
+          almost certainly is, and this step just works. Two things can go wrong, and both
+          are quick:
+        </p>
+        <div class="note">
+          <p>
+            <strong>&ldquo;Not found&rdquo; means permission, not a missing library.</strong>
+            GitHub hides private things rather than saying no. Send Michael your GitHub
+            username, he adds you, you accept the email, and this step works. Nothing
+            you've done so far is lost.
+          </p>
+        </div>
+        <p>
+          If instead you're asked for a <strong>username and password</strong>, you need to
+          sign in to GitHub once. Type this &mdash; the <code>!</code> at the start matters,
+          it tells Claude to run the line rather than read it:
+        </p>
+        <div class="type-this">
+          <span class="btn-label">Type this, then press Enter</span>
+          <pre>! gh auth login</pre>
+        </div>
+        <p>
+          It asks four short questions: answer <strong>GitHub.com</strong>,
+          <strong>HTTPS</strong>, <strong>Yes</strong>, then
+          <strong>Login with a web browser</strong>. It shows a short code and opens your
+          browser; paste the code in and click Authorize. If it answers
+          <code>gh: command not found</code>, install it from
+          <a href="https://cli.github.com">cli.github.com</a> first, then come back.
+        </p>
         <div class="for-app">
           <p>Type this into the chat box, exactly as it reads, and press Enter:</p>
           <div class="type-this">

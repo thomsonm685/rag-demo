@@ -39,7 +39,28 @@ Docker, no Atlas account), verifies the untouched template passes its own checks
 offers to build v1 from the spec. It also ships the `code-report` skill, which publishes a
 one-page record of what changed after any sizeable edit.
 
-Two ways to install it. **From this repo** needs nothing but the public clone:
+### First: GitHub access
+
+**This repo is private.** Cloning it, and adding it (or Grimoire) as a plugin marketplace,
+both go through git against a private repo — so the machine needs GitHub credentials and
+the account needs access to this repo. Check in under a second:
+
+```bash
+GIT_TERMINAL_PROMPT=0 git ls-remote -q https://github.com/thomsonm685/MERN-TEMPLATE.git HEAD   >/dev/null 2>&1 && echo "access OK" || echo "no access — see below"
+```
+
+| Result                 | Fix                                                                                                                                                                                           |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `access OK`            | Nothing to do.                                                                                                                                                                                |
+| No credentials         | `gh auth login` → GitHub.com → HTTPS → **Yes** to "Authenticate Git with your GitHub credentials?" → login with a browser. Already signed into `gh`? `gh auth setup-git` is the missing half. |
+| `repository not found` | That is **permission**, not a missing repo — GitHub 404s private repos you can't see. Ask the owner to add your account as a collaborator (read access is enough) and accept the invite.      |
+
+No `gh`? <https://cli.github.com>, or `brew install gh`. An SSH key or a `repo`-scoped
+personal access token also work; `gh` is just the shortest path.
+
+### Then: install
+
+**From this repo**, in a clone:
 
 ```bash
 git clone https://github.com/thomsonm685/MERN-TEMPLATE.git
@@ -54,7 +75,7 @@ Or, inside Claude Code, the same two steps by hand:
 /plugin install app-builder@mern-template
 ```
 
-**From Grimoire** if you have access to the (private) marketplace repo:
+**From Grimoire**, the shared private marketplace — same credentials, different repo:
 
 ```bash
 /plugin marketplace add odyssey-core/grimoire

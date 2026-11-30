@@ -146,6 +146,33 @@ Unless someone asked for it, the right move is to stop calling it.
 
 ---
 
+## The clone fails, or the plugin won't install
+
+The template repo is **private**. Both the Phase 2 clone and
+`/plugin marketplace add` go through git against a private repo, so both fail the same way
+and both have the same fix. Run the Phase 0 probe before anything else — it distinguishes
+"not signed in" from "no access", and those have completely different fixes:
+
+```bash
+REPO=thomsonm685/MERN-TEMPLATE
+GIT_TERMINAL_PROMPT=0 git ls-remote -q "https://github.com/$REPO.git" HEAD >/dev/null 2>&1   && echo "access OK" || { gh auth status; gh repo view "$REPO" --json viewerPermission; }
+```
+
+| Symptom                                                                    | Cause                                                                       | Fix                                                                                                           |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `could not read Username`, `Authentication failed`, or a credential prompt | No git credentials                                                          | `! gh auth login` — they type it, not you. Answer **Yes** to "Authenticate Git with your GitHub credentials?" |
+| `repository not found` / `Could not resolve to a Repository`               | **Permission, not a missing repo.** GitHub 404s private repos you can't see | The owner adds their account as a collaborator (read access is enough), and they accept the invite            |
+| `gh auth status` green but git still fails                                 | `gh` has a token, git isn't using it                                        | `gh auth setup-git`                                                                                           |
+| `gh: command not found`                                                    | —                                                                           | <https://cli.github.com>, or `brew install gh` on a Mac with Homebrew                                         |
+| Signed in, invite sent, still refused                                      | Wrong account active                                                        | `gh api user --jq .login` to see who, `gh auth switch` to change                                              |
+| `Permission denied (publickey)` on the SSH attempt                         | No usable SSH key                                                           | Ignore it — the script falls through to `gh repo clone`. Only chase it if all three attempts failed           |
+
+Never retry a clone against an access error: nothing on their machine will change the
+answer. Full flow, including what to say to them, in
+[github-access.md](github-access.md).
+
+---
+
 ## Node is missing or too old
 
 The template needs Node 20+. Check with `node -v`.

@@ -3,9 +3,10 @@
 #
 #   bash scripts/install-plugins.sh
 #
-# No marketplace account and no access to any private repo: the plugins live in
-# this repo, and .claude-plugin/marketplace.json is the index. Restart Claude Code
-# afterwards so it picks up the new skills.
+# No separate marketplace account needed: the plugins live in this repo and
+# .claude-plugin/marketplace.json is the index. You are already past the only
+# access hurdle, since cloning this private repo needed GitHub credentials.
+# Restart Claude Code afterwards so it picks up the new skills.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
