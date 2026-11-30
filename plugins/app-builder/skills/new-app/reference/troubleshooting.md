@@ -5,11 +5,49 @@ the one sentence that tells them what _they_ need to do, if anything.
 
 ---
 
+## "Postgres connection failed" / "MongoDB connection failed" at boot
+
+```
+FATAL: Postgres connection failed
+  target: "postgres://postgres:********@127.0.0.1:5434/their_app"
+  err: connect ECONNREFUSED 127.0.0.1:5434
+```
+
+The database isn't running, and the server exits rather than starting half-connected.
+`npm run dev` is supposed to prevent this — it runs `scripts/ensure-db.ts` first, which
+starts any local database in `.env` that isn't listening. So when you see this, one of
+these is true:
+
+| Cause                                                                                         | Fix                                                                                                                                                                                           |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The server was started another way — `tsx watch`, `npm run dev:no-db`, an old process manager | Use `npm run dev`.                                                                                                                                                                            |
+| The app predates this template version and has no `scripts/ensure-db.ts`                      | `cd backend && npm run db` (background) and leave it; or copy `scripts/dev-db-lib.ts`, `ensure-db.ts`, `stop-db.ts`, `db-status.ts` and the `dev`/`db:*` script lines over from the template. |
+| `ensure-db` ran but the engine never came up                                                  | It prints the tail of `backend/.devdata/<engine>.log` and stops. Read that log.                                                                                                               |
+| Something non-database owns the port                                                          | `lsof -ti:<port>`. Pick a free port in `backend/.env` (see below).                                                                                                                            |
+| Postgres is up but refuses the login                                                          | The error says `password authentication failed`, not `ECONNREFUSED` — you're pointed at somebody else's Postgres. Move to a free port and let this project serve its own.                     |
+
+Start from the facts, not a guess:
+
+```bash
+cd backend && npm run db:status
+```
+
+```
+MongoDB   up    mongodb://127.0.0.1:27017/their_app  [started by this project]
+Postgres  down  postgres://127.0.0.1:5434/their_app
+```
+
+Then `npm run dev` again — or `npm run db` in the background if you want to watch it
+start. Never tell the person anything beyond "starting it back up now".
+
+---
+
 ## The databases won't start
 
-`cd backend && npm run db` starts real MongoDB and Postgres binaries as child processes.
-Nothing is installed, so most failures here are a port, a download, or a stale data
-directory — not a missing database.
+`cd backend && npm run db` starts real MongoDB and Postgres binaries as child processes
+(`npm run dev` does the same thing in the background). Nothing is installed, so most
+failures here are a port, a download, or a stale data directory — not a missing
+database.
 
 ### A port is already in use
 
@@ -23,12 +61,11 @@ The script refuses to half-start, which is correct. Find what's holding it:
 lsof -ti:27017    # or :5432 for Postgres
 ```
 
-| What's holding it                              | Fix                                                                                                |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Another project's `npm run db`                 | Use it. Point this app's `.env` at the same server — the database _name_ keeps the data apart.     |
-| A Homebrew `mongodb-community` or `postgresql` | Also fine. Leave it running and skip the script's copy: `npm run db -- --postgres` (or `--mongo`). |
-| Docker (`docker ps`)                           | Either stop the container or skip that engine as above.                                            |
-| Nothing recognisable                           | Change the port in `backend/.env`, then `npm run db:reset` — see the next item.                    |
+| What's holding it                                                | Fix                                                                                                                                                                                                                            |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Another **MongoDB** (another project, Homebrew, Docker, Compass) | Use it. Leave `MONGODB_URI` on that port — local mongod has no auth and the database _name_ keeps the data apart.                                                                                                              |
+| Another **Postgres**                                             | Don't use it: its roles and password won't be `postgres/postgres`, and you'd trade `ECONNREFUSED` for an auth failure. Move `POSTGRES_PORT` in `backend/.env` to a free port (5433, 5434…) and let this project serve its own. |
+| Nothing recognisable                                             | Change the port in `backend/.env`. For Mongo, follow with `npm run db:reset` — see the next item.                                                                                                                              |
 
 ### "not running with --replSet" or Mongo won't come up after a port change
 
@@ -53,15 +90,11 @@ Postgres came down with `npm install`.
 - **Postgres binary missing from `node_modules`** → the backend install didn't finish.
   `cd backend && npm install`.
 
-### Postgres is running but the app ignores it
+### Postgres never starts, and the app runs on Mongo alone
 
-The script says so explicitly:
-
-```
-  Postgres is running but the app ignores it until .env has:
-    POSTGRES_HOST=127.0.0.1
-    ...
-```
+That is what happens when `backend/.env` has no `POSTGRES_*` vars: the app skips Postgres,
+and so does `npm run dev` — nothing starts a server the app won't talk to. A bare
+`npm run db` does start one, and prints a notice saying the app is ignoring it.
 
 Write all five `POSTGRES_*` lines into `backend/.env` (see `workflow/4-databases.md`) and
 restart the backend. Setting only some of `HOST`/`DB`/`USER` is a deliberate boot error,
@@ -84,6 +117,35 @@ Only if the embedded servers genuinely can't run on their machine:
 
 Never send someone to a signup page before trying `npm run db`.
 
+## "UnsafeOperationError" / a call to Everstream or Everagentic was refused
+
+```
+UnsafeOperationError: Refused: "everstream tool modus.update_plan" would write to
+everstream, and writes are off.
+```
+
+Not a bug — the guard in `backend/src/integrations/safety.ts` doing its job. Those two
+systems are shared production infrastructure and the scaffolding ships with writes off.
+
+Do **not** set `EVERSTREAM_ALLOW_WRITES` / `EVERAGENTIC_ALLOW_WRITES`, pass
+`confirmDestructive`, relax the patterns in `safety.ts`, or replace the client with a bare
+`fetch`. Ask the owner instead, in their words:
+
+```
+That would change data in the shared system, not just in your app. Want
+me to turn that on for this one job?
+```
+
+If the refusal is a misclassification — a genuinely read-only tool whose id the guard
+doesn't recognise — the fix is to teach `safety.ts` that verb, not to switch the guard off.
+Background in [everstream-everagentic.md](everstream-everagentic.md).
+
+Equally: if a call fails with `EverstreamNotConfiguredError` or
+`EveragenticNotConfiguredError`, nothing is broken. The integration is optional and unset.
+Unless someone asked for it, the right move is to stop calling it.
+
+---
+
 ## Node is missing or too old
 
 The template needs Node 20+. Check with `node -v`.
@@ -100,13 +162,13 @@ Never suggest nvm, asdf, or a version manager to a non-technical person.
 
 Read the background output yourself. In order of likelihood:
 
-| Symptom in the output                                   | Cause                           | Fix                                                                        |
-| ------------------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------- |
-| `Invalid environment variables: { JWT_SECRET: [...] }`  | Secret shorter than 32 chars    | Regenerate: `openssl rand -hex 32`                                         |
-| `Invalid environment variables: { MONGODB_URI: [...] }` | Not a valid URL                 | Check for a missing `mongodb://` prefix or an unencoded password character |
-| `MongoDB connection failed` then exit                   | Database not reachable          | Is `npm run db` still running? See "The databases won't start" above       |
-| `ERR_MODULE_NOT_FOUND` naming one of your files         | A relative import missing `.js` | Add the extension. `npm run typecheck` finds all of them                   |
-| `EADDRINUSE :::3000`                                    | Something already on port 3000  | See "Port already in use"                                                  |
+| Symptom in the output                                                | Cause                           | Fix                                                                        |
+| -------------------------------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------- |
+| `Invalid environment variables: { JWT_SECRET: [...] }`               | Secret shorter than 32 chars    | Regenerate: `openssl rand -hex 32`                                         |
+| `Invalid environment variables: { MONGODB_URI: [...] }`              | Not a valid URL                 | Check for a missing `mongodb://` prefix or an unencoded password character |
+| `MongoDB connection failed` / `Postgres connection failed` then exit | Database not reachable          | `npm run db:status`, then `npm run dev` — see the first section above      |
+| `ERR_MODULE_NOT_FOUND` naming one of your files                      | A relative import missing `.js` | Add the extension. `npm run typecheck` finds all of them                   |
+| `EADDRINUSE :::3000`                                                 | Something already on port 3000  | See "Port already in use"                                                  |
 
 ---
 
@@ -180,9 +242,11 @@ a red test behind, and don't weaken an assertion just to make it pass.
 
 ## They want to stop or restart everything
 
-- **Stop:** kill the two background dev servers, and the `npm run db` process if they
-  want the storage down too (leaving it running is harmless).
-- **The databases are a long-lived process.** They die on reboot. If the app stops loading
-  after a restart, `cd backend && npm run db` before debugging anything else.
+- **Stop:** kill the two background dev servers. The databases keep running in the
+  background on purpose (`tsx watch` restarts constantly and a database restarting with it
+  would be useless); `cd backend && npm run db:stop` takes them down too, and leaving them
+  up is harmless.
+- **The databases die on reboot, and that's fine.** `npm run dev` starts them again before
+  the server boots, so a restart needs no extra step.
 - **Restart later:** open the project folder in Claude Code and say "start my app" —
   `CLAUDE.md` tells the next session exactly which two commands to run.

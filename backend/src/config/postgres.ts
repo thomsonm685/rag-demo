@@ -1,4 +1,5 @@
 import postgres from 'postgres';
+import { localDbHint } from './db-hint.js';
 import { env, isPostgresEnabled } from './env.js';
 import { logger } from './logger.js';
 
@@ -31,6 +32,19 @@ function describeTarget(): string {
   }
   const user = env.POSTGRES_USER ?? 'postgres';
   return `postgres://${user}:********@${env.POSTGRES_HOST}:${env.POSTGRES_PORT}/${env.POSTGRES_DB}`;
+}
+
+/** Host and port the client will dial, from whichever of the two config styles is in use. */
+function resolveHostPort(): { host?: string; port?: number } {
+  if (env.POSTGRES_URL) {
+    try {
+      const url = new URL(env.POSTGRES_URL);
+      return { host: url.hostname, port: Number(url.port) || 5432 };
+    } catch {
+      return {};
+    }
+  }
+  return { host: env.POSTGRES_HOST, port: env.POSTGRES_PORT };
 }
 
 function createClient(): Sql {
@@ -75,7 +89,12 @@ export async function connectPostgres(): Promise<Sql | null> {
   try {
     await sql`select 1`;
   } catch (err) {
-    logger.fatal({ err, target: describeTarget() }, 'Postgres connection failed');
+    const { host, port } = resolveHostPort();
+    const hint = localDbHint({ engine: 'Postgres', host, port, err });
+    logger.fatal(
+      { err, target: describeTarget() },
+      hint ? `Postgres connection failed — ${hint}` : 'Postgres connection failed',
+    );
     await sql.end({ timeout: 5 }).catch(() => undefined);
     process.exit(1);
   }

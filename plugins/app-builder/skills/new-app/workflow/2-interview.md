@@ -151,6 +151,20 @@ From those ten answers, decide the following **yourself** and put it in the plan
 - **Inferred Complexity** — Simple / Intermediate / Advanced, your call.
 - **Tone of the interface copy** — from Q1, Q2 and Q7.
 
+### One thing not to infer
+
+If an answer mentions **Everstream, Everagentic, MODUS, athlete insights, training plans,
+Instinct drills or coach alerts**, do not quietly plan an integration with those systems,
+and do not quietly ignore it either. Ask one plain question — _"Should this app read from
+your existing system, or keep its own copy of that information?"_ — record the answer in
+the plan, and read
+[../reference/everstream-everagentic.md](../reference/everstream-everagentic.md) before
+acting on a yes. Those are live shared systems; connecting an app to one is their decision,
+not an inference.
+
+Nothing else in the interview touches them. The dormant scaffolding in the template needs
+no answer from anyone.
+
 ---
 
 ## Phase 4 — Read the plan back, in their language

@@ -16,8 +16,10 @@ Confirm, for yourself, all of it:
 - [ ] `CLAUDE.md` and `docs/YOUR-APP.md` exist.
 - [ ] `backend/.env` has a 64-character `JWT_SECRET`, the slug in `MONGODB_URI`, and all
       five `POSTGRES_*` lines.
-- [ ] `npm run db` printed both connection lines and is still running.
+- [ ] `npm run db:status` reports both engines `up`, on the ports `.env` names.
 - [ ] Typecheck, lint and tests pass in both projects.
+- [ ] You did not wire up, switch on, or delete `backend/src/integrations/` — unless they
+      asked for Everstream or Everagentic by name.
 
 If any of those is false, fix it before writing the handoff. Never describe a step as done
 because it should have worked.
@@ -64,8 +66,9 @@ the verification gates, starting both servers, and the app handoff. Read, in thi
 3. `../reference/build-v1.md`, and `../reference/build-patterns.md` for copy-ready code —
    the API client, the auth context, protected routes, a full CRUD resource.
 
-Keep `npm run db` running throughout, and give them **the frontend address only** — port
-3000 shows raw data and will make them think it's broken.
+Give them **the frontend address only** — port 3000 shows raw data and will make them
+think it's broken. The databases look after themselves: `npm run dev` starts any that
+aren't up before the server boots.
 
 Then run the `code-report` skill with status `applied`, and give them the link alongside
 the app URL. It is a one-page record of what was built and where, which is the thing they
@@ -109,6 +112,6 @@ Two habits worth giving them explicitly:
    and the real code into a single documentation page — every screen, every record, every
    rule — that they can open or send to anyone. The phrase is _"document my app"_. Worth
    doing after v1 works, not before: it documents what exists.
-3. **The databases have to be running.** If the app stops loading after they restart their
-   computer, the fix is almost always "start the databases again" — and they can just say
-   that.
+3. **Restarting their computer costs them nothing.** `npm run dev` starts the databases
+   again on its own, so "start my app" is the only phrase they need. If the app stops
+   loading, that is the first thing to try — not a sign anything broke.

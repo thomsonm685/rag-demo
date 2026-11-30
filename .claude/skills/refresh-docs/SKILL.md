@@ -76,18 +76,19 @@ git log --oneline -20                       # what's happened recently
 git diff --stat HEAD~5 2>/dev/null | tail -20
 ```
 
-| Read                                                         | Looking for                                                                                                                                              |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `backend/package.json`, `frontend/package.json`              | `engines.node` (the guide names a Node version), added/removed **scripts**, new deps that need a service or key                                          |
-| `backend/.env.example`                                       | Any **new required** variable. A new one that has no default and can't be auto-generated is a beginner blocker — it means a new signup or a new question |
-| `backend/src/config/env.ts`                                  | The Zod schema is the real source of truth for what's required at boot                                                                                   |
-| `frontend/vite.config.ts`                                    | `server.port` and the `/api` proxy target — the guide names port **5173**                                                                                |
-| `docker-compose.yml`                                         | Added services a beginner would now need running                                                                                                         |
-| `backend/src/app.ts`                                         | Mounted routes (README's API table)                                                                                                                      |
-| `backend/src/models/*.ts`                                    | Models (ARCHITECTURE's data-model section)                                                                                                               |
-| `plugins/app-builder/skills/new-app/workflow/2-interview.md` | **The guide lists the interview questions. If they changed here, the guide is now lying.**                                                               |
-| `plugins/app-builder/skills/new-app/SKILL.md`                | The quoted duration ("fifteen to thirty-five minutes") and the install command                                                                           |
-| `README.md`                                                  | Anything it claims that is no longer true                                                                                                                |
+| Read                                                         | Looking for                                                                                                                                                                           |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backend/package.json`, `frontend/package.json`              | `engines.node` (the guide names a Node version), added/removed **scripts**, new deps that need a service or key                                                                       |
+| `backend/.env.example`                                       | Any **new required** variable. A new one that has no default and can't be auto-generated is a beginner blocker — it means a new signup or a new question                              |
+| `backend/src/config/env.ts`                                  | The Zod schema is the real source of truth for what's required at boot                                                                                                                |
+| `frontend/vite.config.ts`                                    | `server.port` and the `/api` proxy target — the guide names port **5173**                                                                                                             |
+| `docker-compose.yml`                                         | Added services a beginner would now need running                                                                                                                                      |
+| `backend/src/app.ts`                                         | Mounted routes (README's API table)                                                                                                                                                   |
+| `backend/src/models/*.ts`                                    | Models (ARCHITECTURE's data-model section)                                                                                                                                            |
+| `plugins/app-builder/skills/new-app/workflow/2-interview.md` | **The guide lists the interview questions. If they changed here, the guide is now lying.**                                                                                            |
+| `plugins/app-builder/skills/new-app/SKILL.md`                | The quoted duration ("fifteen to thirty-five minutes") and the install command                                                                                                        |
+| `backend/src/integrations/` + `tests/integrations.test.ts`   | Whether the "dormant, called by nothing" claim in README and ARCHITECTURE is still true. If `app.ts` now imports it, both docs are lying — and so is the beginner's guide by omission |
+| `README.md`                                                  | Anything it claims that is no longer true                                                                                                                                             |
 
 Write the findings down as a short list before changing anything. An audit that goes
 straight to editing always over-edits.

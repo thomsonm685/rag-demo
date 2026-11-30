@@ -114,5 +114,10 @@ browser tools. Stop the server when you're done.
   top. Author them carefully, then look at the rendered page.
 - **Don't document the template, document their app.** Nobody needs a page about Express 5
   conventions. They need to know what their own routes do.
+- **Don't document dormant scaffolding as a feature.** `backend/src/integrations/` ships
+  with every app and is called by nothing. Unless this app actually mounts a route that
+  uses it, it does not appear in the docs at all — writing "connects to Everstream" about
+  an app that doesn't is worse than silence. If it is wired up, document what _this_ app
+  calls and say plainly whether it can write.
 - **Keep it short enough to read.** Eight to fifteen pages is a reference. Forty is a
   landfill, and a non-technical owner will open it once.

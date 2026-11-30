@@ -1,9 +1,13 @@
 /**
  * Local development databases with no system installs.
  *
- *   npm run db              # start Mongo + Postgres
+ *   npm run db              # start Mongo + Postgres, in the foreground
  *   npm run db -- --mongo   # just Mongo
  *   npm run db -- --postgres
+ *
+ * You rarely need to run this directly: `npm run dev` calls `scripts/ensure-db.ts`, which
+ * starts whichever of these servers isn't already up and leaves it running in the
+ * background. Run it here when you want to watch the output.
  *
  * Both servers are real binaries (not emulators) managed by npm packages, and both persist
  * to `backend/.devdata/` so data survives restarts. Ports, database names and credentials are
@@ -11,93 +15,18 @@
  * (Atlas, Supabase, RDS) are detected and skipped rather than shadowed by a local server.
  */
 import { existsSync, mkdirSync } from 'node:fs';
-import { createServer } from 'node:net';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import 'dotenv/config';
-
-const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-const dataRoot = path.join(scriptDir, '..', '.devdata');
-
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '0.0.0.0']);
-const isLocal = (host: string): boolean => LOCAL_HOSTS.has(host);
-
-interface MongoConfig {
-  host: string;
-  port: number;
-  dbName: string;
-  local: boolean;
-}
-
-interface PostgresConfig {
-  host: string;
-  port: number;
-  database: string;
-  user: string;
-  password: string;
-  local: boolean;
-  configured: boolean;
-}
-
-function resolveMongo(): MongoConfig {
-  const raw = process.env.MONGODB_URI?.trim() || 'mongodb://127.0.0.1:27017/template';
-  try {
-    const url = new URL(raw);
-    return {
-      host: url.hostname,
-      port: Number(url.port) || 27017,
-      dbName: url.pathname.replace(/^\//, '') || 'template',
-      // mongodb+srv always points at a hosted cluster.
-      local: url.protocol === 'mongodb:' && isLocal(url.hostname),
-    };
-  } catch {
-    console.error(`MONGODB_URI is not a valid URI: ${raw}`);
-    process.exit(1);
-  }
-}
-
-function resolvePostgres(): PostgresConfig {
-  const url = process.env.POSTGRES_URL?.trim();
-  if (url) {
-    try {
-      const parsed = new URL(url);
-      return {
-        host: parsed.hostname,
-        port: Number(parsed.port) || 5432,
-        database: parsed.pathname.replace(/^\//, '') || 'template',
-        user: decodeURIComponent(parsed.username) || 'postgres',
-        password: decodeURIComponent(parsed.password) || 'postgres',
-        local: isLocal(parsed.hostname),
-        configured: true,
-      };
-    } catch {
-      console.error(`POSTGRES_URL is not a valid URI: ${url}`);
-      process.exit(1);
-    }
-  }
-
-  const host = process.env.POSTGRES_HOST?.trim() || '127.0.0.1';
-  return {
-    host,
-    port: Number(process.env.POSTGRES_PORT?.trim()) || 5432,
-    database: process.env.POSTGRES_DB?.trim() || 'template',
-    user: process.env.POSTGRES_USER?.trim() || 'postgres',
-    password: process.env.POSTGRES_PASSWORD?.trim() || 'postgres',
-    local: isLocal(host),
-    configured: Boolean(process.env.POSTGRES_HOST?.trim()),
-  };
-}
-
-function portInUse(port: number, host: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const probe = createServer();
-    probe.once('error', (err: NodeJS.ErrnoException) => {
-      resolve(err.code === 'EADDRINUSE');
-    });
-    probe.once('listening', () => probe.close(() => resolve(false)));
-    probe.listen(port, host === '::1' ? '::1' : '127.0.0.1');
-  });
-}
+import {
+  clearPidFile,
+  dataRoot,
+  portInUse,
+  resolveMongo,
+  resolvePostgres,
+  writePidFile,
+  type Engine,
+  type MongoConfig,
+  type PostgresConfig,
+} from './dev-db-lib.js';
 
 async function assertPortFree(label: string, port: number, host: string): Promise<void> {
   if (!(await portInUse(port, host))) return;
@@ -191,9 +120,23 @@ async function main(): Promise<void> {
 
   console.log('\nStarting local databases (first run downloads binaries)...\n');
 
+  // Each engine this process owns gets a pid file, so `npm run db:stop` can find it and
+  // `npm run dev` knows a start is already in flight instead of launching a second one.
+  const started: Engine[] = [];
   const stoppers: Stopper[] = [];
-  if (runMongo) stoppers.push(await startMongo(mongo));
-  if (runPostgres) stoppers.push(await startPostgres(postgres));
+  const claim = (engine: Engine): void => {
+    started.push(engine);
+    writePidFile(engine, process.pid);
+  };
+
+  if (runMongo) {
+    stoppers.push(await startMongo(mongo));
+    claim('mongo');
+  }
+  if (runPostgres) {
+    stoppers.push(await startPostgres(postgres));
+    claim('postgres');
+  }
 
   console.log(`\n  Data persists in backend/.devdata — 'npm run db:reset' wipes it.`);
 
@@ -215,6 +158,7 @@ async function main(): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log('\nStopping databases...');
+    for (const engine of started) clearPidFile(engine);
     for (const stop of stoppers) {
       try {
         await stop();
@@ -227,6 +171,7 @@ async function main(): Promise<void> {
 
   process.on('SIGINT', () => void shutdown());
   process.on('SIGTERM', () => void shutdown());
+  process.on('SIGHUP', () => void shutdown());
 }
 
 main().catch((err) => {

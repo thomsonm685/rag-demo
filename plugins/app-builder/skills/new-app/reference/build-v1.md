@@ -9,7 +9,8 @@ break the build. Do not skip it because the template "looks like a normal Expres
 The brief is `seed-documentation/*.csv`; copy-ready code is in
 [build-patterns.md](build-patterns.md).
 
-Keep `npm run db` running the whole time.
+The databases are already running from Phase 6, and `npm run dev` restarts any that
+stop — `npm run db:status` if you need to check.
 
 ---
 
@@ -28,7 +29,11 @@ Non-negotiable, in this order:
 5. **Create + list + view for their core thing** — the loop that makes the app theirs.
 6. **Their name and their words throughout** — page headings, empty states, button
    labels, browser tab. No occurrence of the word "Template" anywhere they can see.
-7. **Their colour** applied in `frontend/src/index.css`.
+
+Not in v1, and not in any version they didn't ask for: `backend/src/integrations/`. It is
+dormant Everstream / Everagentic scaffolding. Leave it untouched, leave both `ALLOW_WRITES`
+variables unset, and don't delete it. If they named one of those systems, stop and read
+[everstream-everagentic.md](everstream-everagentic.md) first. 7. **Their colour** applied in `frontend/src/index.css`.
 
 Anything beyond that is v2. Tell them what you deferred rather than silently building it.
 
@@ -221,10 +226,10 @@ After handoff, you are in normal editing mode. For every subsequent request:
   notes box on each walk."_
 - Keep `docs/YOUR-APP.md` and the spec sheets current when a change adds a real feature.
   A stale spec is worse than none.
-- **The databases must be running.** `npm run db` in `backend/` is a long-lived process;
-  it dies when their machine restarts. If the app stops loading, start it again before
-  debugging anything else — and teach them the phrase "start my app", which should start
-  the databases and both servers.
+- **The databases die when their machine restarts, and `npm run dev` brings them back.**
+  If the app stops loading, start the two dev servers before debugging anything else —
+  `npm run dev` in `backend/` starts the databases itself. Teach them the phrase "start my
+  app".
 - Dev servers hot-reload. Backend changes restart automatically via `tsx watch`, frontend
   changes appear instantly. They should almost never need to restart anything — if you
   changed `backend/.env`, though, that needs a restart, so do it for them.

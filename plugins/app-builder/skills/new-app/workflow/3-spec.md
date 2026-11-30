@@ -99,15 +99,21 @@ else is specific to this app. Build from the spec sheets.
 ## Running it
 
 ```bash
-cd backend && npm run db     # local MongoDB + Postgres, leave it running
-cd backend && npm run dev    # port 3000
+cd backend && npm run dev    # starts the local databases first, then port 3000
 cd frontend && npm run dev   # port 5173 ← this is the one to open
 ```
+
+The databases need no separate command: `npm run dev` starts any that aren't running
+(`npm run db:status` to check, `npm run db:stop` to stop them).
 ````
 
 ## Not in the plan (deliberately)
 
 - <from the out-of-scope list>
+- `backend/src/integrations/` — dormant Everstream / Everagentic scaffolding that ships
+  with the template. Nothing imports it and nothing should, unless the owner asks for it
+  by name. Don't set `EVERSTREAM_ALLOW_WRITES` or `EVERAGENTIC_ALLOW_WRITES`; those are
+  shared production systems. See `backend/src/integrations/README.md`.
 
 ## Working with the person who owns this
 

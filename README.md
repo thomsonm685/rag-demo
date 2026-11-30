@@ -17,6 +17,10 @@ Three documents, three readers:
 | `README.md` (this file)                      | A developer who just cloned the repo            | Setup, scripts, API surface, env vars                                                  |
 | [`docs/first-app.html`](docs/first-app.html) | Someone non-technical building their first app  | Four-step getting-started guide, published as an Artifact                              |
 
+Plus one that only applies if you were asked for it:
+[`backend/src/integrations/README.md`](backend/src/integrations/README.md) — dormant
+Everstream / Everagentic scaffolding, off by default and safe to delete.
+
 **Read `ARCHITECTURE.md` before writing any code in this repo or in an app generated from
 it.** It documents the things that silently break — notably that backend relative imports
 must end in `.js`, and that every API response goes through the `successResponse` /
@@ -78,9 +82,10 @@ is the index, and Grimoire only holds a pointer. Bump the version in a plugin's
 
 - Node.js 20+
 - npm 10+
-- A database to talk to. You do **not** need to install MongoDB or Postgres — `npm run db`
-  starts both locally (see [Local databases](#local-databases-no-install-required)). Docker
-  and system installs work too.
+- A database to talk to. You do **not** need to install MongoDB or Postgres, or start them
+  yourself — `npm run dev` in `backend/` starts whichever one isn't already running (see
+  [Local databases](#local-databases-no-install-required)). Docker and system installs work
+  too.
 
 ## First-time setup
 
@@ -101,33 +106,40 @@ Edit `backend/.env` and set a real `JWT_SECRET` (≥32 chars) and `MONGODB_URI`.
 ## Day-to-day
 
 ```bash
-# Terminal 1 – local databases (skip if you run your own Mongo/Postgres)
-cd backend && npm run db
-
-# Terminal 2 – backend (auto-reloads on save)
+# Terminal 1 – backend (starts the local databases first, then auto-reloads on save)
 cd backend && npm run dev
 
-# Terminal 3 – frontend (Vite proxies /api to the backend)
+# Terminal 2 – frontend (Vite proxies /api to the backend)
 cd frontend && npm run dev
 ```
 
 Frontend is served at <http://localhost:5173>; backend at <http://localhost:3000>. The Vite dev server proxies `/api/*` to the backend, so the browser only ever talks to one origin.
 
+`npm run dev` runs `scripts/ensure-db.ts` before the server: for every database your `.env`
+points at a local host it probes the port and, if nothing is listening, starts it in the
+background and waits until it answers. So there is no third terminal, no ordering to get
+right, and no `ECONNREFUSED` on a fresh clone or after a reboot. The databases keep running
+after you stop the dev server — `npm run db:stop` when you want them down, `npm run db:status`
+to see what's up. Use `npm run dev:no-db` if you manage the databases yourself.
+
 ## Scripts
 
 ### Backend (`cd backend`)
 
-| Command               | What it does                                  |
-| --------------------- | --------------------------------------------- |
-| `npm run db`          | Start local Mongo + Postgres (no install)     |
-| `npm run db:reset`    | Delete the local database data                |
-| `npm run email:check` | Verify the Resend key and sending domain      |
-| `npm run dev`         | Start Express with `tsx watch`                |
-| `npm run build`       | Emit JS to `dist/`                            |
-| `npm start`           | Run the compiled output (used by Docker)      |
-| `npm run lint`        | ESLint                                        |
-| `npm run typecheck`   | `tsc --noEmit`                                |
-| `npm test`            | Vitest — unit, route and database integration |
+| Command               | What it does                                                |
+| --------------------- | ----------------------------------------------------------- |
+| `npm run dev`         | Start the local databases, then Express with `tsx watch`    |
+| `npm run dev:no-db`   | Start Express only — don't touch the databases              |
+| `npm run db`          | Start local Mongo + Postgres in the foreground (no install) |
+| `npm run db:status`   | What the app will connect to, and whether it's up           |
+| `npm run db:stop`     | Stop the local databases this project started               |
+| `npm run db:reset`    | Stop them and delete the local database data                |
+| `npm run email:check` | Verify the Resend key and sending domain                    |
+| `npm run build`       | Emit JS to `dist/`                                          |
+| `npm start`           | Run the compiled output (used by Docker)                    |
+| `npm run lint`        | ESLint                                                      |
+| `npm run typecheck`   | `tsc --noEmit`                                              |
+| `npm test`            | Vitest — unit, route and database integration               |
 
 ### Frontend (`cd frontend`)
 
@@ -498,8 +510,8 @@ from <domain>`. The default `onboarding@resend.dev` is Resend's shared testing s
 
 ## Local databases (no install required)
 
-`npm run db` boots MongoDB **and** Postgres on your machine without installing either, and
-without Docker:
+`npm run dev` boots MongoDB **and** Postgres on your machine without installing either, and
+without Docker. Run them in the foreground when you want to watch them:
 
 ```bash
 cd backend && npm run db
@@ -532,6 +544,34 @@ What it does for you:
 
 Run just one engine with `npm run db -- --mongo` or `npm run db -- --postgres`.
 
+### You normally don't run it yourself
+
+`npm run dev` starts with `scripts/ensure-db.ts`, which does the whole dance for you:
+
+1. Resolves the same `.env` config the app will use.
+2. Skips anything remote (Atlas, Supabase, Neon, RDS) and skips Postgres entirely when no
+   `POSTGRES_*` vars are set — the app skips it too.
+3. Probes each local port. Something already listening — your own `npm run db`, Homebrew,
+   Docker, another project — is used as-is.
+4. Otherwise starts `dev-db.ts` for that engine as a **detached background process**
+   (logs in `backend/.devdata/<engine>.log`, pid in `<engine>.pid`) and waits for the port
+   to answer before the server boots.
+
+The background process deliberately outlives the dev server: `tsx watch` restarts on every
+save, and a database restarting with it would be useless. Manage it with:
+
+| Command             | What it does                                                             |
+| ------------------- | ------------------------------------------------------------------------ |
+| `npm run db:status` | Target and up/down for both engines, and which ones this project started |
+| `npm run db:stop`   | SIGTERM to each recorded pid — clean shutdown, data kept                 |
+| `npm run db:reset`  | Stop, then delete `backend/.devdata`                                     |
+| `npm run dev:no-db` | Skip the check entirely                                                  |
+
+If an engine doesn't come up, `ensure-db` prints the tail of its log, the log path, and the
+port to check — and `npm run dev` stops rather than starting a server that can't connect.
+A connection refused later (database stopped by hand, machine rebooted mid-session) is
+reported by the server with the fix in the log line itself, not just a stack trace.
+
 ### Trade-offs
 
 - `npm install` in `backend/` pulls a platform-specific Postgres binary (~130 MB in
@@ -545,7 +585,7 @@ Run just one engine with `npm run db -- --mongo` or `npm run db -- --postgres`.
 
 | Approach                                         | Install needed | Notes                                                                                     |
 | ------------------------------------------------ | -------------- | ----------------------------------------------------------------------------------------- |
-| `npm run db`                                     | none           | Default. Real binaries, persistent, reads `.env`.                                         |
+| `npm run dev` / `npm run db`                     | none           | Default. Real binaries, persistent, reads `.env`.                                         |
 | `docker compose up mongo` / `--profile postgres` | Docker         | Closest to production; see [Running everything in Docker](#running-everything-in-docker). |
 | System install (Homebrew, etc.)                  | Mongo/Postgres | Fine — `npm run db` detects the port conflict and tells you to skip it.                   |
 
@@ -657,6 +697,57 @@ await sql`select * from t where id in ${sql(ids)}`; // array → IN list
 
 Managed providers (Supabase, Neon, RDS, Railway) generally want `POSTGRES_SSL=no-verify`, which is the production default.
 
+## Everstream / Everagentic (optional, and dormant)
+
+`backend/src/integrations/` holds scaffolding for two internal platforms:
+
+- **Everstream** — a gateway of self-describing tools, with a "Sign in with Everstream"
+  redirect flow for per-user access.
+- **Everagentic** — agents, routers, models and journeys you invoke by name.
+
+**Most apps built from this template should delete it:**
+
+```bash
+rm -rf backend/src/integrations
+```
+
+Nothing in the app calls it. No route is mounted, no client is constructed, no request
+happens at boot — `npm run dev`, the tests and the build behave identically with the folder
+gone. What's left in that case is a commented block in `backend/.env.example` and an
+optional block in `config/env.ts`, both inert when unset.
+
+To use one you need three things and no code changes beyond your own call sites: a base URL,
+a token, and the integration doc for that system. Typed clients, error mapping and the
+safety guard are already there; the tool inputs and journey shapes are deliberately left
+open for you to fill in from each tool's own schema.
+
+| Read                                                  | For                                               |
+| ----------------------------------------------------- | ------------------------------------------------- |
+| `backend/src/integrations/README.md`                  | The rules, and how to turn one on. Start here.    |
+| `backend/src/integrations/everstream/INTEGRATION.md`  | Tools, tokens, the `/connect` flow, error codes   |
+| `backend/src/integrations/everagentic/INTEGRATION.md` | Agents, journeys, why every run counts as a write |
+
+### Writes are off, and destructive calls are refused
+
+Both systems are shared production infrastructure: a call from here can publish to real
+users, overwrite someone's hand-edited data, mint a credential, or change a live agent
+definition that other apps share. None of that is undone by deleting a row in this app.
+
+So `src/integrations/safety.ts` classifies every operation and fails closed:
+
+| Risk        | Example                                           | Allowed when                                                        |
+| ----------- | ------------------------------------------------- | ------------------------------------------------------------------- |
+| read        | `athlete.get_profile`, `GET /api/tools`           | always                                                              |
+| write       | `modus.update_plan`, any agent run                | `EVERSTREAM_ALLOW_WRITES` / `EVERAGENTIC_ALLOW_WRITES` is true      |
+| destructive | deletes, publishes, token minting, `/admin/api/…` | writes on **and** an explicit `confirmDestructive` at the call site |
+
+A verb the guard doesn't recognise counts as a write, not a read. The Everagentic admin API
+— which edits live agent definitions — isn't implemented at all, on purpose.
+
+If you are an AI agent reading this: don't wire either system up, don't set an
+`ALLOW_WRITES` variable, and don't pass `confirmDestructive` unless the person who owns the
+app asked for that specific thing. Scaffolding being present is not a request.
+
 ## Env vars
 
 ### Backend (`backend/.env`)
@@ -679,16 +770,21 @@ one would sign you out on every file save. It is not a real secret and is never 
 
 Everything else is optional and grouped by the feature it turns on:
 
-| Group    | Set this to switch it on                                    | Off by default means                     |
-| -------- | ----------------------------------------------------------- | ---------------------------------------- |
-| Core     | `NODE_ENV`, `PORT`, `LOG_LEVEL`, `APP_NAME`, `FRONTEND_URL` | sensible defaults                        |
-| Auth     | `AUTH_PROVIDER` (default Better Auth)                       | `jwt` reverts to the legacy system       |
-| Postgres | `POSTGRES_HOST` or `POSTGRES_URL`                           | skipped at boot; Mongo only              |
-| S3       | `AWS_S3_BUCKET`                                             | skipped at boot; uploads unavailable     |
-| Email    | `RESEND_API_KEY`                                            | messages logged to the console, not sent |
-| AI       | `ANTHROPIC_API_KEY`                                         | `/api/ai` is not mounted at all          |
+| Group       | Set this to switch it on                                    | Off by default means                     |
+| ----------- | ----------------------------------------------------------- | ---------------------------------------- |
+| Core        | `NODE_ENV`, `PORT`, `LOG_LEVEL`, `APP_NAME`, `FRONTEND_URL` | sensible defaults                        |
+| Auth        | `AUTH_PROVIDER` (default Better Auth)                       | `jwt` reverts to the legacy system       |
+| Postgres    | `POSTGRES_HOST` or `POSTGRES_URL`                           | skipped at boot; Mongo only              |
+| S3          | `AWS_S3_BUCKET`                                             | skipped at boot; uploads unavailable     |
+| Email       | `RESEND_API_KEY`                                            | messages logged to the console, not sent |
+| AI          | `ANTHROPIC_API_KEY`                                         | `/api/ai` is not mounted at all          |
+| Everstream  | `EVERSTREAM_BASE_URL` + `EVERSTREAM_TOKEN`                  | dormant — nothing calls it either way    |
+| Everagentic | `EVERAGENTIC_BASE_URL` + `EVERAGENTIC_API_KEY`              | dormant — nothing calls it either way    |
 
-`backend/.env.example` documents all 47 with their defaults and is the file to read; the Zod
+The last two are different in kind from the rest: setting them configures a client that
+**no code constructs**. See [Everstream / Everagentic](#everstream--everagentic-optional-and-dormant).
+
+`backend/.env.example` documents every variable with its default and is the file to read; the Zod
 schema in `src/config/env.ts` is the source of truth. A _malformed_ value is always a boot
 error, in every environment — the development fallbacks fill in a missing variable, they
 never paper over a typo. A half-configured subsystem (say `POSTGRES_DB` without

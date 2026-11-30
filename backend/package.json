@@ -7,7 +7,8 @@
     "node": ">=20.0.0"
   },
   "scripts": {
-    "dev": "tsx watch src/server.ts",
+    "dev": "tsx scripts/ensure-db.ts && tsx watch src/server.ts",
+    "dev:no-db": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
@@ -15,7 +16,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "db": "tsx scripts/dev-db.ts",
-    "db:reset": "node -e \"require('node:fs').rmSync('.devdata',{recursive:true,force:true});console.log('.devdata removed')\"",
+    "db:stop": "tsx scripts/stop-db.ts",
+    "db:status": "tsx scripts/db-status.ts",
+    "db:reset": "npm run db:stop && node -e \"require('node:fs').rmSync('.devdata',{recursive:true,force:true});console.log('.devdata removed')\"",
     "email:check": "tsx scripts/email-check.ts"
   },
   "dependencies": {

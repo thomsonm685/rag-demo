@@ -78,7 +78,11 @@ dependency of the other, and never hoist their dependencies to the root.
 │   ├── Dockerfile               3-stage: deps → build → runtime (node:22-alpine, USER node)
 │   ├── .env.example             Copy to .env — only MONGODB_URI and JWT_SECRET are required
 │   ├── scripts/                 Dev tooling. Typechecked, but excluded from the build
-│   │   ├── dev-db.ts            `npm run db` — local Mongo + Postgres, no system install
+│   │   ├── dev-db-lib.ts        Shared: .env → db config, port probes, pid files
+│   │   ├── dev-db.ts            `npm run db` — local Mongo + Postgres in the foreground
+│   │   ├── ensure-db.ts         Runs first in `npm run dev` — starts any db that isn't up
+│   │   ├── stop-db.ts           `npm run db:stop` — stops what ensure-db/dev-db started
+│   │   ├── db-status.ts         `npm run db:status` — target + up/down per engine
 │   │   └── email-check.ts       `npm run email:check` — Resend key/domain preflight
 │   ├── src/
 │   │   ├── server.ts            Entry: connect Mongo → Postgres → S3 → listen → graceful shutdown
@@ -90,8 +94,15 @@ dependency of the other, and never hoist their dependencies to the root.
 │   │   │   ├── env.ts           Zod schema for process.env. Exits on invalid. Import `env` — NEVER read process.env directly
 │   │   │   ├── logger.ts        Pino instance. Import `logger` — never use console.log
 │   │   │   ├── mongo.ts         connectDB() / disconnectDB()
+│   │   │   ├── db-hint.ts       Turns a refused local connection into "start the databases"
 │   │   │   ├── postgres.ts      OPTIONAL — no-ops unless POSTGRES_* is set
 │   │   │   └── s3.ts            OPTIONAL — no-ops unless AWS_S3_BUCKET is set
+│   │   ├── integrations/        OPTIONAL, DORMANT — Everstream / Everagentic, called by nothing
+│   │   │   ├── README.md        Read first: opt-in only, and the rules about writes
+│   │   │   ├── safety.ts        Guard: read / write / destructive; refuses what isn't safe
+│   │   │   ├── http.ts          One JSON request, a timeout, both platforms' error envelopes
+│   │   │   ├── everstream/      Tool-gateway client + "Sign in with Everstream" flow
+│   │   │   └── everagentic/     Agent/journey invoke client; admin API deliberately absent
 │   │   ├── ai/                  OPTIONAL — routes unmounted without ANTHROPIC_API_KEY
 │   │   │   ├── client.ts        Gated Anthropic client; getClaude() throws if unconfigured
 │   │   │   └── service.ts       ask() / askStream() — model, thinking and effort defaults
@@ -370,6 +381,32 @@ fresh clone runs with nothing but a MongoDB connection.
 | Email     | `RESEND_API_KEY`    | Every message is logged to the console instead  |
 | AI        | `ANTHROPIC_API_KEY` | `/api/ai` is not mounted; the routes 404        |
 
+### Dormant, not wired — `src/integrations/`
+
+One step further than optional: Everstream and Everagentic scaffolding that **nothing in
+the app calls**. No route is mounted, no client is constructed, no request happens at boot.
+`npm run dev`, the tests and the build behave the same whether the folder is there or not.
+
+| What                                 | Where                                         |
+| ------------------------------------ | --------------------------------------------- |
+| The rules, and how to turn one on    | `src/integrations/README.md`                  |
+| Everstream — tools, auth, `/connect` | `src/integrations/everstream/INTEGRATION.md`  |
+| Everagentic — agents, journeys       | `src/integrations/everagentic/INTEGRATION.md` |
+
+Three things that matter if you are asked to use it:
+
+1. **Only wire it up if the app's owner asked for it by name.** Most apps built from this
+   template should delete the folder: `rm -rf backend/src/integrations`.
+2. **Writes are off.** `EVERSTREAM_ALLOW_WRITES` / `EVERAGENTIC_ALLOW_WRITES` default to
+   false, and `safety.ts` classifies anything it can't recognise as a write. Destructive
+   calls — deletes, publishes, credential minting, live definition edits — are refused even
+   with writes on, unless a human passes an explicit confirmation at the call site.
+3. **Both are shared production systems.** A mistake from here lands in somebody else's
+   data, and this app is not the thing that will notice.
+
+`tests/integrations.test.ts` covers the guard and asserts the scaffold stays unimported by
+`app.ts` and `server.ts`. If you mount it deliberately, update that test in the same commit.
+
 ### Not yet built — expect to add these
 
 - No frontend API client for the app's own routes, and no protected-route wrapper.
@@ -415,20 +452,22 @@ Zod schema in `config/env.ts` → `.env.example` → local `.env`. All three, or
 
 ## 6. Commands
 
-| Where    | Command                                           | Does                                                              |
-| -------- | ------------------------------------------------- | ----------------------------------------------------------------- |
-| root     | `npm install`                                     | Installs Husky + lint-staged + Prettier, activates git hooks      |
-| root     | `npm run format`                                  | Prettier across the repo                                          |
-| backend  | `npm run db`                                      | Local Mongo + Postgres with no system install — see README        |
-| backend  | `npm run db:reset`                                | Deletes `backend/.devdata`                                        |
-| backend  | `npm run email:check`                             | Resend key + sending-domain preflight                             |
-| backend  | `npm run dev`                                     | `tsx watch src/server.ts` — reloads on save                       |
-| backend  | `npm run build` / `npm start`                     | Compile to `dist/` / run compiled output                          |
-| backend  | `npm run typecheck` / `npm run lint` / `npm test` | Must all pass — CI runs them                                      |
-| frontend | `npm run dev`                                     | Vite on **5173**, HMR, proxies `/api`                             |
-| frontend | `npm run build` / `npm run preview`               | Typecheck + bundle / serve the bundle                             |
-| frontend | `npm run typecheck` / `npm run lint` / `npm test` | Must all pass — CI runs them                                      |
-| root     | `docker compose up --build`                       | Whole stack: frontend **8080**, backend **3000**, mongo **27017** |
+| Where    | Command                                           | Does                                                                      |
+| -------- | ------------------------------------------------- | ------------------------------------------------------------------------- |
+| root     | `npm install`                                     | Installs Husky + lint-staged + Prettier, activates git hooks              |
+| root     | `npm run format`                                  | Prettier across the repo                                                  |
+| backend  | `npm run dev`                                     | `ensure-db` (starts any local db that's down) → `tsx watch src/server.ts` |
+| backend  | `npm run dev:no-db`                               | `tsx watch src/server.ts` only — you manage the databases                 |
+| backend  | `npm run db`                                      | Local Mongo + Postgres in the foreground, no system install — see README  |
+| backend  | `npm run db:status` / `npm run db:stop`           | What's up / stop what this project started                                |
+| backend  | `npm run db:reset`                                | Stops them, then deletes `backend/.devdata`                               |
+| backend  | `npm run email:check`                             | Resend key + sending-domain preflight                                     |
+| backend  | `npm run build` / `npm start`                     | Compile to `dist/` / run compiled output                                  |
+| backend  | `npm run typecheck` / `npm run lint` / `npm test` | Must all pass — CI runs them                                              |
+| frontend | `npm run dev`                                     | Vite on **5173**, HMR, proxies `/api`                                     |
+| frontend | `npm run build` / `npm run preview`               | Typecheck + bundle / serve the bundle                                     |
+| frontend | `npm run typecheck` / `npm run lint` / `npm test` | Must all pass — CI runs them                                              |
+| root     | `docker compose up --build`                       | Whole stack: frontend **8080**, backend **3000**, mongo **27017**         |
 
 Ports: frontend dev **5173**, backend **3000**, mongo **27017**, dockerized frontend **8080**.
 
@@ -509,6 +548,20 @@ reaches the browser is public. Secrets belong in `backend/.env` exclusively.
     the fixed-thinking-budget parameter returns a 400 on Opus 5.
 17. **A send failure never becomes a 500.** Email triggers swallow and log, so a broken
     Resend key is silent — run `npm run email:check` rather than waiting for a bug report.
+18. **The local databases outlive `npm run dev`.** `ensure-db` starts them detached on
+    purpose, so stopping the dev server leaves them up (`npm run db:status` to see, `npm run
+db:stop` to stop). The flip side: they do **not** survive a reboot, and starting the
+    server with bare `tsx watch` or `npm run dev:no-db` skips the check — that is the one
+    way back to `ECONNREFUSED` at boot. The server's fatal log line names the fix.
+19. **`src/integrations/` is dormant on purpose.** It is scaffolding for Everstream and
+    Everagentic that nothing calls. Don't wire it up, don't set either `ALLOW_WRITES`
+    variable, and don't pass `confirmDestructive`, unless the app's owner asked for that
+    specific thing — those are shared production systems, and a write from here is not
+    undone by deleting a row in this app. `tests/integrations.test.ts` fails if `app.ts`
+    starts importing it, which is the reminder, not a prohibition.
+20. **Postgres is ignored unless `POSTGRES_*` is set**, and `ensure-db` won't start it either
+    — it only starts what the app will actually connect to. Setting _some_ of
+    `POSTGRES_HOST`/`DB`/`USER` is a deliberate boot error, not a partial fallback.
 
 ---
 

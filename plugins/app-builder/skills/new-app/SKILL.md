@@ -97,13 +97,14 @@ Setting up <App Name>:
 
 ## Reference — load on demand
 
-| File                                                         | When                                                                                                                      |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| [reference/spec-json.md](reference/spec-json.md)             | Phase 5 — the exact shape of the plan file the CSV writer takes                                                           |
-| [reference/troubleshooting.md](reference/troubleshooting.md) | Any phase — a command failed, a port is busy, Node too old, the database won't start                                      |
-| `ARCHITECTURE.md` **in the new project**                     | Only if you go on to build. The authoritative map of the template; it ships inside every generated app. Read it first.    |
-| [reference/build-v1.md](reference/build-v1.md)               | Only if you go on to build — build order, verification gates, starting both servers, the app handoff                      |
-| [reference/build-patterns.md](reference/build-patterns.md)   | Only if you go on to build — copy-ready code for the pieces the template lacks: API client, auth context, a CRUD resource |
+| File                                                                       | When                                                                                                                                                                                                    |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [reference/spec-json.md](reference/spec-json.md)                           | Phase 5 — the exact shape of the plan file the CSV writer takes                                                                                                                                         |
+| [reference/troubleshooting.md](reference/troubleshooting.md)               | Any phase — a command failed, a port is busy, Node too old, the database won't start                                                                                                                    |
+| `ARCHITECTURE.md` **in the new project**                                   | Only if you go on to build. The authoritative map of the template; it ships inside every generated app. Read it first.                                                                                  |
+| [reference/build-v1.md](reference/build-v1.md)                             | Only if you go on to build — build order, verification gates, starting both servers, the app handoff                                                                                                    |
+| [reference/build-patterns.md](reference/build-patterns.md)                 | Only if you go on to build — copy-ready code for the pieces the template lacks: API client, auth context, a CRUD resource                                                                               |
+| [reference/everstream-everagentic.md](reference/everstream-everagentic.md) | **Only if they name Everstream, Everagentic, MODUS, athlete insights, training plans or Instinct.** Dormant scaffolding ships in every app; leaving it alone is the right outcome of nearly every build |
 
 ---
 
@@ -114,7 +115,8 @@ Two independent npm projects in one folder, cloned from
 
 - **backend/** — Node 20+, Express 5, MongoDB via Mongoose 8, TypeScript, Better Auth
   (cookie sessions), Zod-validated env, Pino logging, helmet/cors/rate-limiting wired.
-  Postgres ships wired but inert until `POSTGRES_*` is set.
+  Postgres ships wired but inert until `POSTGRES_*` is set. `backend/src/integrations/`
+  ships **dormant** — Everstream / Everagentic scaffolding that nothing calls.
 - **frontend/** — Vite 6, React 19 (React Compiler on), Tailwind CSS v4, shadcn/ui,
   React Router 7, TypeScript.
 
@@ -140,18 +142,23 @@ any of that — extend it, and never hand-roll token storage; the session is an 
 - **No database needs installing.** `cd backend && npm run db` starts real MongoDB and
   Postgres binaries as child processes, no Docker and no Atlas account. Do not send
   anyone to a signup page. Details in `workflow/4-databases.md`.
-- **Check ports 27017 and 5432 before starting them.** If a system MongoDB, Docker or
-  another project already owns one, the script refuses to start rather than half-starting.
-  Reuse what's running and start only the missing engine — the slug in the connection
-  string keeps their data separate.
+- **`npm run dev` starts the databases itself.** It runs `scripts/ensure-db.ts` first,
+  which starts any local database in `.env` that isn't listening and waits for it. So a
+  database that was stopped, or a machine that rebooted, is not a thing to debug — but it
+  only works if `.env` is correct, which is why Phase 6 writes it carefully.
+- **Check ports 27017 and 5432 before writing `.env`.** Reuse an existing MongoDB on
+  27017 — the slug as the database name keeps their data apart. Do **not** reuse an
+  existing Postgres: its roles and passwords aren't `postgres/postgres`, so take a free
+  port (5433, 5434…) and write that into `POSTGRES_PORT` instead.
 - **Write `backend/.env` before starting the databases.** The database script reads it
   for ports, names and credentials, so writing the file afterwards gives you a server
   serving one database name and an app connecting to another.
-- **Postgres is ignored unless `POSTGRES_*` is in `.env`.** The script will happily run a
-  Postgres the app never talks to, and prints a notice saying so. Write the five
-  variables.
+- **Postgres is ignored unless `POSTGRES_*` is in `.env`**, and then nothing starts a
+  Postgres for it either. Write all five variables.
 - **`npm run db` runs in the foreground until Ctrl+C.** Start it with
-  `run_in_background: true` or the conversation locks up.
+  `run_in_background: true` or the conversation locks up. You don't have to keep it
+  alive, though — `npm run dev` restarts what's missing, and `npm run db:status` tells you
+  what's up without reading any log.
 - **`JWT_SECRET` must be at least 32 characters** or the backend exits at boot with a
   validation error and no server. Generate it with `openssl rand -hex 32` — never use a
   placeholder.
@@ -163,6 +170,13 @@ any of that — extend it, and never hand-roll token storage; the session is an 
   points at a machine that isn't theirs. If `hostname` and the working directory look
   like a managed sandbox, say so early and ask them to start a local session instead.
   The desktop app, the CLI and the IDE extensions all give you a real local machine.
+- **`backend/src/integrations/` is dormant, and stays that way.** Every generated app
+  carries scaffolding for Everstream and Everagentic that nothing imports. Do not wire it
+  up, do not set `EVERSTREAM_ALLOW_WRITES` or `EVERAGENTIC_ALLOW_WRITES`, and do not delete
+  the folder either — unless they asked for that specific thing, by name. Those are shared
+  production systems; a write from a brand-new app lands in someone else's data. If they
+  did ask, read [reference/everstream-everagentic.md](reference/everstream-everagentic.md)
+  before touching anything.
 - **Spec small on purpose.** Three screens that work beats twelve that half-work. They
   will ask for more the moment they see something real, and that conversation is far
   more productive than guessing up front.

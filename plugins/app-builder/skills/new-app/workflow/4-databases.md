@@ -1,8 +1,15 @@
 # Phase 6 — Settings files, then the databases
 
 Two databases, neither of them installed, both running in about a minute. The order
-matters: **write `backend/.env` first**, because the database script reads it to decide
+matters: **write `backend/.env` first**, because the database tooling reads it to decide
 what ports, database names and credentials to serve.
+
+One thing to know before you start: in this template `npm run dev` starts the databases
+itself. It runs `backend/scripts/ensure-db.ts` first, which probes every local database
+port in `.env` and starts whatever isn't listening, in the background, before the server
+boots. So the app can't come up pointed at a database that isn't there — and after a
+reboot, `npm run dev` is the whole fix. You still start them here, in this phase, because
+the first run downloads a binary and you want that done before anyone is watching.
 
 ---
 
@@ -28,6 +35,10 @@ rather than the template.
 
 Generate a real secret. Never a placeholder — anything under 32 characters and the
 backend exits at boot with a validation error and no server.
+
+Pick the two ports first (6.3 below is the check; it takes two seconds and saves a
+confusing failure later). Use `27017` and `5432` when they're free, and the free port you
+picked when they aren't — whatever you write here is what gets served.
 
 ```bash
 cd <project>/backend
@@ -55,10 +66,11 @@ Why each database line matters:
 - **`MONGODB_URI` ends in the slug**, so every app on their machine gets its own data
   instead of all sharing `template`.
 - **The five `POSTGRES_*` lines are what switch Postgres on.** With them unset the app
-  skips Postgres entirely at boot and runs on Mongo alone — and the database script will
-  still start a Postgres server, which the app then ignores while printing a notice
-  saying so. Setting only _some_ of `HOST`/`DB`/`USER` is a deliberate boot error, not a
-  fallback: write all five.
+  skips Postgres entirely at boot and runs on Mongo alone — and so does the database
+  tooling, which will not start a server the app is never going to talk to. Setting only
+  _some_ of `HOST`/`DB`/`USER` is a deliberate boot error, not a fallback: write all five.
+- **`POSTGRES_DB` must be a plain identifier** — letters, digits and underscores. Convert
+  the slug: `trading-card-generator` → `trading_card_generator`.
 - `POSTGRES_SSL=disable` is right for a local server. A managed provider later (Neon,
   Supabase, RDS, Railway) wants `no-verify`.
 
@@ -70,42 +82,44 @@ cd <project>/frontend && cp .env.example .env
 
 ---
 
-## 6.3 Check the two ports first
+## 6.3 Pick the two ports
 
 A developer's machine often already has MongoDB or Postgres running — a Homebrew install,
-Docker, Compass, or another project's `npm run db`. The script refuses to start on an
-occupied port, which is correct but means you should know before you launch it:
+Docker, Compass, or another project's app. Two servers cannot share a port, so check
+before you commit to the defaults:
 
 ```bash
-for p in 27017 5432; do
+for p in 27017 5432 5433 5434 5435; do
   (nc -z 127.0.0.1 $p >/dev/null 2>&1 && echo "$p IN USE") || echo "$p free"
 done
 ```
 
-| Result      | What to do                                                                                                                                                                             |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Both free   | Normal path. Start both: `npm run db`.                                                                                                                                                 |
-| One in use  | Reuse the one that's running and start only the other: `npm run db -- --mongo` (or `--postgres`).                                                                                      |
-| Both in use | Reuse both. **Skip 6.4 entirely** — the `.env` you already wrote points at `127.0.0.1` with the slug as the database name, so their app gets its own data inside the existing servers. |
+**MongoDB — reuse what's there.** If 27017 is in use, leave `MONGODB_URI` on 27017. A
+local mongod has no auth in a development setup, and the slug as the database name keeps
+this app's data apart from whatever else uses that server. One fewer process to run.
 
-Reusing a server that's already there is the better outcome, not a workaround: one fewer
-long-lived process, and nothing to restart after a reboot. Say nothing about it to them —
-"your app's storage is ready" is true either way.
+**Postgres — take a free port instead.** If 5432 is in use, do _not_ point at it. A
+Postgres already on that port has its own roles and passwords, and `postgres/postgres`
+almost certainly isn't one of them — you'd get an authentication failure at boot, which
+is a worse problem than a port number. Write the first free port from 5433, 5434, 5435
+into `POSTGRES_PORT` instead. Nothing assumes 5432; the port in `.env` is the port
+served.
 
-If a port is in use but a connection fails later, something non-database is squatting on
-it. Change the port in `backend/.env`, then `npm run db:reset` before restarting — see
-`reference/troubleshooting.md`.
+Then fix up the `.env` you wrote in 6.2 if either number changed.
+
+Say nothing about any of this to them — "your app's storage is ready" is true either way.
 
 ---
 
-## 6.4 Start whatever isn't already running
+## 6.4 Start them
 
 ```bash
 cd <project>/backend && npm run db
 ```
 
 Run it with **`run_in_background: true`.** It holds the terminal until Ctrl+C, so in the
-foreground it locks up the conversation.
+foreground it locks up the conversation. If one engine is already running on its port,
+start only the other: `npm run db -- --mongo` or `npm run db -- --postgres`.
 
 What it does, and why there is nothing to install: `mongodb-memory-server-core` and
 `embedded-postgres` fetch the **official binaries** and run them as child processes. These
@@ -129,17 +143,31 @@ Wait for this, then say the databases are ready — not before:
 Ready. Press Ctrl+C to stop.
 ```
 
+Confirm it independently, which also works when you reused a server you didn't start:
+
+```bash
+cd <project>/backend && npm run db:status
+```
+
+```
+MongoDB   up    mongodb://127.0.0.1:27017/<slug>  [started by this project]
+Postgres  up    postgres://127.0.0.1:5434/<slug>  [started by this project]
+```
+
 Things worth knowing:
 
-- **A port conflict fails loudly** rather than half-starting — which is why 6.3 checks
-  first. Two local servers cannot share a port; reuse the one that's there, or move the
-  port. More in `reference/troubleshooting.md`.
+- **You don't have to keep this process alive.** `npm run dev` restarts anything that
+  isn't up, in the background, and that background server outlives the dev server on
+  purpose — `tsx watch` restarts on every save and a database restarting with it would be
+  useless. `npm run db:stop` stops them; `npm run db:status` says what's up.
+- **A port conflict fails loudly** rather than half-starting — which is why 6.3 picks the
+  ports first. More in `reference/troubleshooting.md`.
 - **Changing the Mongo port after the first run** invalidates the replica-set config baked
-  into `.devdata`. Run `npm run db:reset` after any port change.
+  into `.devdata`. Run `npm run db:reset` after any Mongo port change.
 - **A remote host is skipped, not shadowed.** If `MONGODB_URI` ever points at Atlas, or
-  `POSTGRES_URL` at Supabase, the script leaves that engine alone.
-- **Run one engine only** with `npm run db -- --mongo` or `npm run db -- --postgres` —
-  that is the 6.3 "one in use" path. With no flag it starts both.
+  `POSTGRES_URL` at Supabase, the tooling leaves that engine alone.
+- **Postgres only starts if `.env` enables it.** No `POSTGRES_*` vars means the app skips
+  Postgres, so `npm run dev` doesn't start one either.
 - **This is for development.** Production uses a real managed database, and that is a
   later conversation — don't raise it now.
 

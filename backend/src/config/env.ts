@@ -147,6 +147,44 @@ const envSchema = z
       emptyToUndefined,
       z.coerce.number().int().positive().max(10).default(3),
     ),
+
+    // ----------------------------------------------------------------------------------
+    // Optional platform integrations — Everstream and Everagentic
+    // ----------------------------------------------------------------------------------
+    // Most apps built from this template never use these. Nothing in the app calls them;
+    // the scaffold in src/integrations/ is dormant code you opt into. Leave every variable
+    // below unset and the app behaves as if the folder weren't there.
+    //
+    // Read src/integrations/README.md before setting any of them. Writes are off by
+    // default because both systems are shared production infrastructure.
+    EVERSTREAM_BASE_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
+    // An account JWT (30-day). Per-user tokens come from the /connect flow at request
+    // time and are passed per call instead — this one is for server-to-server use only.
+    EVERSTREAM_TOKEN: optionalString,
+    // Where Everstream sends the user back after /connect. The host must be on
+    // Everstream's approved-return-hosts allow-list, which someone there has to add.
+    EVERSTREAM_REDIRECT_URI: z.preprocess(emptyToUndefined, z.string().url().optional()),
+    EVERSTREAM_TIMEOUT_MS: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().positive().default(30000),
+    ),
+    // Leave false unless the app's owner has decided it should write to Everstream.
+    EVERSTREAM_ALLOW_WRITES: optionalBoolean(false),
+
+    EVERAGENTIC_BASE_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
+    // Invoke key — runs agents, routers, models and journeys.
+    EVERAGENTIC_API_KEY: optionalString,
+    // Admin key — creates and edits live agent definitions. Almost certainly not something
+    // an app should hold; the scaffold refuses to use it without explicit approval.
+    EVERAGENTIC_ADMIN_API_KEY: optionalString,
+    // Default workspace/scope id for invocations, e.g. a customer name.
+    EVERAGENTIC_SCOPE: optionalString,
+    // Agent runs are slow; their server's own default request timeout is 300s.
+    EVERAGENTIC_TIMEOUT_MS: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().positive().default(300000),
+    ),
+    EVERAGENTIC_ALLOW_WRITES: optionalBoolean(false),
   })
   .superRefine((value, ctx) => {
     if (!value.POSTGRES_URL) {
@@ -255,3 +293,12 @@ export const isAiEnabled = Boolean(env.ANTHROPIC_API_KEY);
 
 /** With no API key (or EMAIL_DRY_RUN) messages are logged instead of sent. */
 export const isEmailEnabled = Boolean(env.RESEND_API_KEY) && !env.EMAIL_DRY_RUN;
+
+/**
+ * Optional, off by default, and called by nothing: see src/integrations/README.md.
+ * A base URL alone isn't enough — a client also needs a token, which it checks itself.
+ */
+export const isEverstreamConfigured = Boolean(env.EVERSTREAM_BASE_URL && env.EVERSTREAM_TOKEN);
+
+/** Same deal for Everagentic: base URL plus the invoke key. */
+export const isEveragenticConfigured = Boolean(env.EVERAGENTIC_BASE_URL && env.EVERAGENTIC_API_KEY);
