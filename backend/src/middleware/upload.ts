@@ -27,6 +27,16 @@ export const VIDEO_TYPES = [
   'video/x-matroska',
 ] as const;
 
+/** Filings arrive as plain text or HTML from EDGAR, or as PDF. */
+export const DOCUMENT_TYPES = [
+  'text/plain',
+  'text/html',
+  'application/pdf',
+  // Browsers and curl frequently send .txt as one of these rather than text/plain.
+  'application/octet-stream',
+  'text/markdown',
+] as const;
+
 export interface UploaderOptions {
   /** Allowed MIME types. Defaults to images + video. */
   allowed?: readonly string[];
@@ -89,7 +99,7 @@ function multerErrorResponse(err: MulterError, maxSizeMb: number) {
  * Wraps an upload middleware so rejected files become 400s in the template's error envelope.
  * This is the recommended way to mount an uploader:
  *
- *   router.post('/avatar', protect, withUploadErrors(uploadImage.single('file')), handler)
+ *   router.post('/doc', requireAuth, withUploadErrors(uploadImage.single('file')), handler)
  *
  * Preferred over the standalone `uploadErrorHandler` because it stays a normal
  * RequestHandler — a 4-argument error handler placed mid-chain defeats Express's route

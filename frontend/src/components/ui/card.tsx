@@ -4,7 +4,9 @@ import { cn } from '@/lib/utils.ts';
 export function Card({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
-      className={cn('rounded-lg border bg-card text-card-foreground shadow-sm', className)}
+      // No shadow: elevation in this system is lightness, and a shadow here would
+      // compete with the only depth cue there is.
+      className={cn('card text-card-foreground', className)}
       {...props}
     />
   );

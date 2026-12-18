@@ -42,7 +42,7 @@ export function getBucket(): string {
  * Builds the client and confirms the bucket is reachable. No-ops (returning `null`) when
  * AWS_S3_BUCKET is unset.
  *
- * Unlike Mongo and Postgres, a failed check here *warns* rather than exiting. Two reasons:
+ * Unlike Mongo, a failed check here *warns* rather than exiting. Two reasons:
  * the API can still serve every non-upload route without S3, and a perfectly valid
  * object-level IAM policy (GetObject/PutObject only, no s3:ListBucket) returns 403 from
  * HeadBucket even though uploads and downloads work fine.

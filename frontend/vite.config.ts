@@ -22,7 +22,10 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5173,
       proxy: {
-        '/api': { target: apiTarget, changeOrigin: true },
+        // Anchored regex, not the bare '/api' prefix. A prefix key also matches
+        // `/api-reference.html`, which sent a static file in public/ to the backend and
+        // came back as the API's own `NOT_FOUND` envelope.
+        '^/api/': { target: apiTarget, changeOrigin: true },
       },
     },
     test: {

@@ -3,7 +3,7 @@
  * that simply isn't running. These helpers turn `ECONNREFUSED 127.0.0.1:5432` into a
  * sentence that says what to do about it.
  *
- * `npm run dev` starts the local databases before the server (see scripts/ensure-db.ts),
+ * `npm run dev` starts the local database before the server (see scripts/ensure-db.ts),
  * so a refused connection on a local port usually means the server was started another
  * way, the background database was stopped, or the machine rebooted.
  */
@@ -25,7 +25,7 @@ function looksRefused(err: unknown): boolean {
  * answer and a wrong hint is worse than none.
  */
 export function localDbHint(options: {
-  engine: 'MongoDB' | 'Postgres';
+  engine: 'MongoDB';
   host: string | undefined;
   port: number | undefined;
   err: unknown;
@@ -34,7 +34,7 @@ export function localDbHint(options: {
   if (!host || !isLocalHost(host) || !looksRefused(err)) return undefined;
   return (
     `no local ${engine} is listening on ${host}:${port}. ` +
-    `Start the local databases with 'npm run db' in backend/ (or use 'npm run dev', which starts them for you). ` +
+    `Start the local database with 'npm run db' in backend/ (or use 'npm run dev', which starts it for you). ` +
     `If another program owns port ${port}, change the port in backend/.env.`
   );
 }

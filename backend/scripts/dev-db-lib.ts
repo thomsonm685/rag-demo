@@ -1,14 +1,14 @@
 /**
- * Shared plumbing for the local development databases.
+ * Shared plumbing for the local development database.
  *
  * Three scripts use this module:
- *   scripts/dev-db.ts     `npm run db`      — starts the servers in the foreground
- *   scripts/ensure-db.ts  `npm run dev`     — starts them in the background if they aren't up
+ *   scripts/dev-db.ts     `npm run db`      — starts the server in the foreground
+ *   scripts/ensure-db.ts  `npm run dev`     — starts it in the background if it isn't up
  *   scripts/stop-db.ts    `npm run db:stop` — stops whatever either of those started
  *
- * Everything here reads `backend/.env`, so the servers always serve the ports, database
- * names and credentials the app is configured to connect to. Remote hosts (Atlas,
- * Supabase, Neon, RDS) are detected and left alone rather than shadowed by a local server.
+ * Everything here reads `backend/.env`, so the server always serves the port and database
+ * name the app is configured to connect to. A remote host (Atlas) is detected and left
+ * alone rather than shadowed by a local server.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
@@ -19,7 +19,7 @@ import 'dotenv/config';
 export const backendDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const dataRoot = path.join(backendDir, '.devdata');
 
-export type Engine = 'mongo' | 'postgres';
+export type Engine = 'mongo';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '0.0.0.0']);
 export const isLocal = (host: string): boolean => LOCAL_HOSTS.has(host);
@@ -32,17 +32,6 @@ export interface MongoConfig {
   port: number;
   dbName: string;
   local: boolean;
-}
-
-export interface PostgresConfig {
-  host: string;
-  port: number;
-  database: string;
-  user: string;
-  password: string;
-  local: boolean;
-  /** True when `.env` actually switches Postgres on for the app. */
-  configured: boolean;
 }
 
 export function resolveMongo(): MongoConfig {
@@ -60,38 +49,6 @@ export function resolveMongo(): MongoConfig {
     console.error(`MONGODB_URI is not a valid URI: ${raw}`);
     process.exit(1);
   }
-}
-
-export function resolvePostgres(): PostgresConfig {
-  const url = process.env.POSTGRES_URL?.trim();
-  if (url) {
-    try {
-      const parsed = new URL(url);
-      return {
-        host: parsed.hostname,
-        port: Number(parsed.port) || 5432,
-        database: parsed.pathname.replace(/^\//, '') || 'template',
-        user: decodeURIComponent(parsed.username) || 'postgres',
-        password: decodeURIComponent(parsed.password) || 'postgres',
-        local: isLocal(parsed.hostname),
-        configured: true,
-      };
-    } catch {
-      console.error(`POSTGRES_URL is not a valid URI: ${url}`);
-      process.exit(1);
-    }
-  }
-
-  const host = process.env.POSTGRES_HOST?.trim() || '127.0.0.1';
-  return {
-    host,
-    port: Number(process.env.POSTGRES_PORT?.trim()) || 5432,
-    database: process.env.POSTGRES_DB?.trim() || 'template',
-    user: process.env.POSTGRES_USER?.trim() || 'postgres',
-    password: process.env.POSTGRES_PASSWORD?.trim() || 'postgres',
-    local: isLocal(host),
-    configured: Boolean(process.env.POSTGRES_HOST?.trim()),
-  };
 }
 
 /** Can we bind the port? `true` means something already owns it. */

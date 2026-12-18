@@ -24,34 +24,23 @@ const envSchema = z
     PORT: z.coerce.number().int().positive().default(3000),
     MONGODB_URI: z.string().url(),
     JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
-    JWT_EXPIRE: z.string().default('7d'),
     FRONTEND_URL: z.string().url().default('http://localhost:5173'),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 
-    // Postgres is optional: leave every POSTGRES_* var unset to run without it.
-    // Provide either POSTGRES_URL, or the POSTGRES_HOST/DB/USER trio.
-    POSTGRES_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
-    POSTGRES_HOST: optionalString,
-    POSTGRES_PORT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(5432)),
-    POSTGRES_DB: optionalString,
-    POSTGRES_USER: optionalString,
-    POSTGRES_PASSWORD: z.preprocess(emptyToUndefined, z.string().optional()),
-    POSTGRES_SCHEMA: optionalString,
-    POSTGRES_SSL: z.preprocess(
+    // Where the Python agent answers. The backend proxies chat and analysis requests here
+    // and never calls a model itself. Default is the agent's local dev port.
+    AGENT_URL: z.preprocess(emptyToUndefined, z.string().url().default('http://localhost:8000')),
+    // Shared with the agent, which rejects every unsigned call. Required in production:
+    // without it the agent is reachable by anyone who can reach its port, and it holds an
+    // Anthropic key. Outside production it falls back to a value derived from JWT_SECRET.
+    AGENT_SHARED_SECRET: z.preprocess(
       emptyToUndefined,
-      z.enum(['disable', 'no-verify', 'require', 'allow', 'prefer', 'verify-full']).optional(),
+      z.string().min(32, 'AGENT_SHARED_SECRET must be at least 32 characters').optional(),
     ),
-    POSTGRES_MAX_CONNECTIONS: z.preprocess(
+    // Agent calls run an LLM over retrieved filings; they are slower than a normal request.
+    AGENT_TIMEOUT_MS: z.preprocess(
       emptyToUndefined,
-      z.coerce.number().int().positive().max(100).default(10),
-    ),
-    POSTGRES_IDLE_TIMEOUT: z.preprocess(
-      emptyToUndefined,
-      z.coerce.number().int().nonnegative().default(30),
-    ),
-    POSTGRES_CONNECT_TIMEOUT: z.preprocess(
-      emptyToUndefined,
-      z.coerce.number().int().positive().default(10),
+      z.coerce.number().int().positive().default(120000),
     ),
 
     // S3 is optional: leave AWS_S3_BUCKET unset to run without object storage.
@@ -82,13 +71,8 @@ const envSchema = z
       z.coerce.number().int().positive().default(100),
     ),
 
-    // Which auth system serves /api/auth. 'better-auth' is the default; 'jwt' falls back to
-    // the template's original hand-rolled JWT routes, which are kept but deprecated.
-    AUTH_PROVIDER: z.preprocess(
-      emptyToUndefined,
-      z.enum(['better-auth', 'jwt']).default('better-auth'),
-    ),
-    // Falls back to JWT_SECRET so the template runs with a single secret.
+    // Better Auth serves /api/auth. Its signing secret falls back to JWT_SECRET so the
+    // app runs with a single secret.
     BETTER_AUTH_SECRET: z.preprocess(
       emptyToUndefined,
       z.string().min(32, 'BETTER_AUTH_SECRET must be at least 32 characters').optional(),
@@ -98,31 +82,20 @@ const envSchema = z
     // MongoDB transactions need a replica set. Safe to enable on Atlas or any replica set;
     // leave off for a standalone mongod, which rejects transactions outright.
     BETTER_AUTH_DB_TRANSACTIONS: optionalBoolean(false),
-
-    // AI is optional: without ANTHROPIC_API_KEY the /api/ai routes are not mounted at all.
-    // A server uses an API key, not an interactive `ant auth login` profile, so the key is
-    // the gate — the SDK's other credential sources are deliberately not consulted.
-    ANTHROPIC_API_KEY: optionalString,
-    ANTHROPIC_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default('claude-opus-5')),
-    ANTHROPIC_MAX_TOKENS: z.preprocess(
+    // Public sign-up is OFF. This is a closed demo over one firm's filing corpus, so an
+    // open /sign-up/email endpoint is an open door to an account that can spend Anthropic
+    // tokens. Accounts are created with `npm run seed:user`, which flips this on for the
+    // life of that one process.
+    AUTH_ALLOW_SIGNUP: optionalBoolean(false),
+    // Minimum password length Better Auth enforces, on both sign-up and sign-in.
+    //
+    // Defaults to 6, not the usual 8, because the demo account's password is 7 characters
+    // and an 8 here rejects it at *sign-in* — not just at sign-up — which reads as "wrong
+    // password" with no hint that the length is the problem. Raise it to 8 or more before
+    // this is exposed to anyone outside the demo.
+    AUTH_MIN_PASSWORD_LENGTH: z.preprocess(
       emptyToUndefined,
-      z.coerce.number().int().positive().max(128000).default(16000),
-    ),
-    // Controls thinking depth and token spend. `high` is the API default.
-    ANTHROPIC_EFFORT: z.preprocess(
-      emptyToUndefined,
-      z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('high'),
-    ),
-    // Prepended to every request unless a route overrides it.
-    ANTHROPIC_SYSTEM_PROMPT: optionalString,
-    // Server-side refusal fallback: if the model declines on safety grounds, the API
-    // re-runs the same request on a fallback model within the same call. Claude API only —
-    // turn this off if you point the SDK at Bedrock, Vertex or Foundry.
-    ANTHROPIC_REFUSAL_FALLBACK: optionalBoolean(true),
-    // Per-user cap on the AI routes, which cost real money per call.
-    AI_RATE_LIMIT_PER_HOUR: z.preprocess(
-      emptyToUndefined,
-      z.coerce.number().int().positive().default(60),
+      z.coerce.number().int().min(1).max(128).default(6),
     ),
 
     // Email is optional: without RESEND_API_KEY every send is logged to the console
@@ -147,62 +120,8 @@ const envSchema = z
       emptyToUndefined,
       z.coerce.number().int().positive().max(10).default(3),
     ),
-
-    // ----------------------------------------------------------------------------------
-    // Optional platform integrations — Everstream and Everagentic
-    // ----------------------------------------------------------------------------------
-    // Most apps built from this template never use these. Nothing in the app calls them;
-    // the scaffold in src/integrations/ is dormant code you opt into. Leave every variable
-    // below unset and the app behaves as if the folder weren't there.
-    //
-    // Read src/integrations/README.md before setting any of them. Writes are off by
-    // default because both systems are shared production infrastructure.
-    EVERSTREAM_BASE_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
-    // An account JWT (30-day). Per-user tokens come from the /connect flow at request
-    // time and are passed per call instead — this one is for server-to-server use only.
-    EVERSTREAM_TOKEN: optionalString,
-    // Where Everstream sends the user back after /connect. The host must be on
-    // Everstream's approved-return-hosts allow-list, which someone there has to add.
-    EVERSTREAM_REDIRECT_URI: z.preprocess(emptyToUndefined, z.string().url().optional()),
-    EVERSTREAM_TIMEOUT_MS: z.preprocess(
-      emptyToUndefined,
-      z.coerce.number().int().positive().default(30000),
-    ),
-    // Leave false unless the app's owner has decided it should write to Everstream.
-    EVERSTREAM_ALLOW_WRITES: optionalBoolean(false),
-
-    EVERAGENTIC_BASE_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
-    // Invoke key — runs agents, routers, models and journeys.
-    EVERAGENTIC_API_KEY: optionalString,
-    // Admin key — creates and edits live agent definitions. Almost certainly not something
-    // an app should hold; the scaffold refuses to use it without explicit approval.
-    EVERAGENTIC_ADMIN_API_KEY: optionalString,
-    // Default workspace/scope id for invocations, e.g. a customer name.
-    EVERAGENTIC_SCOPE: optionalString,
-    // Agent runs are slow; their server's own default request timeout is 300s.
-    EVERAGENTIC_TIMEOUT_MS: z.preprocess(
-      emptyToUndefined,
-      z.coerce.number().int().positive().default(300000),
-    ),
-    EVERAGENTIC_ALLOW_WRITES: optionalBoolean(false),
   })
   .superRefine((value, ctx) => {
-    if (!value.POSTGRES_URL) {
-      const discrete = ['POSTGRES_HOST', 'POSTGRES_DB', 'POSTGRES_USER'] as const;
-      const missing = discrete.filter((key) => !value[key]);
-
-      // All three missing → Postgres is simply disabled. Some missing → a typo'd config.
-      if (missing.length > 0 && missing.length < discrete.length) {
-        for (const key of missing) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: [key],
-            message: `Postgres is partially configured. Set ${missing.join(', ')} (or a single POSTGRES_URL), or unset every POSTGRES_* var to disable Postgres.`,
-          });
-        }
-      }
-    }
-
     // An access key without its secret (or vice versa) is always a mistake. Neither is fine:
     // the SDK then uses its default credential chain.
     const hasKeyId = Boolean(value.AWS_ACCESS_KEY_ID);
@@ -279,26 +198,21 @@ if (usingDevDefaults.length > 0) {
 export const env = parsed.data;
 export type Env = typeof env;
 
-/** Postgres wiring only activates when credentials are present. */
-export const isPostgresEnabled = Boolean(env.POSTGRES_URL ?? env.POSTGRES_HOST);
-
 /** S3 wiring only activates when a bucket is named. */
 export const isS3Enabled = Boolean(env.AWS_S3_BUCKET);
 
-/** True when Better Auth serves /api/auth; false selects the deprecated JWT routes. */
-export const isBetterAuthEnabled = env.AUTH_PROVIDER === 'better-auth';
-
-/** The /api/ai routes exist only when an Anthropic key is present. */
-export const isAiEnabled = Boolean(env.ANTHROPIC_API_KEY);
+/**
+ * The secret the agent verifies. Derived from JWT_SECRET outside production so a fresh
+ * clone talks to a local agent with no extra setup; required explicitly in production,
+ * where the two processes are deployed separately and must be configured to match.
+ */
+export const agentSharedSecret = (): string => {
+  if (env.AGENT_SHARED_SECRET) return env.AGENT_SHARED_SECRET;
+  if (env.NODE_ENV === 'production') {
+    throw new Error('AGENT_SHARED_SECRET is required in production. Set it on both processes.');
+  }
+  return createHash('sha256').update(`agent-dev-secret:${env.JWT_SECRET}`).digest('hex');
+};
 
 /** With no API key (or EMAIL_DRY_RUN) messages are logged instead of sent. */
 export const isEmailEnabled = Boolean(env.RESEND_API_KEY) && !env.EMAIL_DRY_RUN;
-
-/**
- * Optional, off by default, and called by nothing: see src/integrations/README.md.
- * A base URL alone isn't enough — a client also needs a token, which it checks itself.
- */
-export const isEverstreamConfigured = Boolean(env.EVERSTREAM_BASE_URL && env.EVERSTREAM_TOKEN);
-
-/** Same deal for Everagentic: base URL plus the invoke key. */
-export const isEveragenticConfigured = Boolean(env.EVERAGENTIC_BASE_URL && env.EVERAGENTIC_API_KEY);

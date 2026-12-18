@@ -41,7 +41,12 @@ function buildAuth() {
 
     emailAndPassword: {
       enabled: true,
-      minPasswordLength: 8,
+      minPasswordLength: env.AUTH_MIN_PASSWORD_LENGTH,
+      // Closed demo: no public registration. Better Auth then returns an error from
+      // POST /api/auth/sign-up/email rather than creating an account, so removing the
+      // form from the UI is cosmetic and this is the part that actually enforces it.
+      // `npm run seed:user` sets AUTH_ALLOW_SIGNUP=true for its own process to seed.
+      disableSignUp: !env.AUTH_ALLOW_SIGNUP,
       // Wired to the template's Resend integration. Without RESEND_API_KEY the message is
       // logged to the console, so password reset stays usable with no email account.
       sendResetPassword: async ({ user, url }) => {

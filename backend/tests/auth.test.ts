@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import type { Express } from 'express';
 
 /**
- * End-to-end Better Auth coverage against a real MongoDB.
+ * End-to-end auth coverage against a real MongoDB.
  *
  * `mongodb-memory-server` (already used by `npm run db`) starts a genuine mongod, so this
  * exercises the real adapter, real collections and real session cookies rather than a mock.
@@ -10,8 +10,12 @@ import type { Express } from 'express';
 vi.stubEnv('NODE_ENV', 'test');
 vi.stubEnv('JWT_SECRET', 'this-is-a-thirty-two-char-secret-x');
 vi.stubEnv('LOG_LEVEL', 'fatal');
-vi.stubEnv('AUTH_PROVIDER', 'better-auth');
 vi.stubEnv('RESEND_API_KEY', '');
+// This suite exercises the sign-up -> session -> sign-out mechanics, so it needs the
+// endpoint the app ships with disabled. That sign-up is *off* by default is asserted
+// separately in auth-closed.test.ts, which has to be its own file because env.ts parses
+// process.env once per process.
+vi.stubEnv('AUTH_ALLOW_SIGNUP', 'true');
 
 const { MongoMemoryServer } = await import('mongodb-memory-server-core');
 const mongo = await MongoMemoryServer.create();
@@ -54,7 +58,7 @@ describe('better auth — mounted', () => {
     expect(res.status).not.toBe(404);
   });
 
-  it('does not mount the legacy JWT routes', async () => {
+  it('does not serve routes it never defined', async () => {
     const res = await request(app).get('/api/auth/me');
     expect(res.status).toBe(404);
   });
@@ -183,11 +187,5 @@ describe('better auth — collections', () => {
     // Credentials live in `account`, never on the user document.
     expect(user).not.toHaveProperty('password');
     expect(await db.collection('account').countDocuments({ providerId: 'credential' })).toBe(1);
-  });
-
-  it('never writes to the legacy Mongoose users collection', async () => {
-    // Mongoose creates `users` (plural) when it builds the User model's indexes, so the
-    // collection exists — but switching providers must leave it empty.
-    expect(await mongoose.connection.db!.collection('users').countDocuments()).toBe(0);
   });
 });

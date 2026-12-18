@@ -4,3 +4,11 @@ coverage
 package-lock.json
 backend/dist
 frontend/dist
+
+# Python agent — not Prettier's business
+agent/.venv
+agent/uv.lock
+agent/**/__pycache__
+
+# Claude Code local harness settings
+.claude

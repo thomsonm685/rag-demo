@@ -4,8 +4,33 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0a0a0a" />
-    <title>Template</title>
+    <meta name="theme-color" content="#11181C" />
+    <title>Filings — research with receipts</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Each stack names its intended face first and falls through to a system one, so a
+         self-hosted @font-face added later starts working with no component edit.
+         Loaded with <link>, never @import: an @import holds its sheet's load event, so a
+         blocked font takes the whole stylesheet down instead of falling back. -->
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Oxanium:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+
+    <script>
+      // Applied before first paint so the theme never flashes. Dark is the default:
+      // analysts read long sessions, and it gives the citation mark room to signal.
+      // Mirrors lib/theme.ts — change both together.
+      (function () {
+        try {
+          var stored = localStorage.getItem('theme');
+          if (stored !== 'light') document.documentElement.classList.add('dark');
+        } catch (_) {
+          document.documentElement.classList.add('dark');
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

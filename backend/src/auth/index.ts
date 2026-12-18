@@ -1,16 +1,13 @@
 import type { RequestHandler } from 'express';
 import { fromNodeHeaders } from 'better-auth/node';
-import { env } from '../config/env.js';
 import { errorResponse } from '../utils/helpers.js';
 import { getAuth } from './better-auth.js';
-import { protect as legacyProtect } from '../middleware/auth.js';
 
 /**
- * Provider-neutral identity attached to every authenticated request.
+ * Identity attached to every authenticated request.
  *
- * Read `req.authUser` in your own routes rather than `req.user` (legacy, a Mongoose
- * document) or a Better Auth session — that is what lets AUTH_PROVIDER be flipped without
- * touching route code.
+ * Read `req.authUser` in your own routes rather than reaching into a Better Auth session
+ * directly — route code then stays independent of how the session is resolved.
  */
 export interface AuthUser {
   id: string;
@@ -19,7 +16,6 @@ export interface AuthUser {
   lastName: string;
   themePreference: 'light' | 'dark';
   emailVerified: boolean;
-  provider: 'better-auth' | 'jwt';
 }
 
 declare module 'express-serve-static-core' {
@@ -27,9 +23,6 @@ declare module 'express-serve-static-core' {
     authUser?: AuthUser;
   }
 }
-
-export const authProvider = env.AUTH_PROVIDER;
-export const isBetterAuth = env.AUTH_PROVIDER === 'better-auth';
 
 function themeOf(value: unknown): 'light' | 'dark' {
   return value === 'light' ? 'light' : 'dark';
@@ -62,11 +55,14 @@ export async function getSessionUser(
     lastName: user.lastName || fallback.lastName,
     themePreference: themeOf(user.themePreference),
     emailVerified: Boolean(user.emailVerified),
-    provider: 'better-auth',
   };
 }
 
-const betterAuthGuard: RequestHandler = async (req, res, next) => {
+/**
+ * Guards a route and populates `req.authUser`. Use this on everything that needs a
+ * signed-in user.
+ */
+export const requireAuth: RequestHandler = async (req, res, next) => {
   try {
     const authUser = await getSessionUser(req.headers);
     if (!authUser) {
@@ -78,40 +74,6 @@ const betterAuthGuard: RequestHandler = async (req, res, next) => {
   } catch (err) {
     next(err);
   }
-};
-
-/**
- * Populates `req.authUser` from the legacy JWT middleware's Mongoose document, so routes
- * written against `req.authUser` keep working when AUTH_PROVIDER=jwt.
- */
-const legacyGuard: RequestHandler = (req, res, next) => {
-  void legacyProtect(req, res, () => {
-    const user = req.user;
-    if (!user) {
-      res.status(401).json(errorResponse('Not authorized to access this route', 'UNAUTHORIZED'));
-      return;
-    }
-    req.authUser = {
-      id: user._id.toString(),
-      email: user.email,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      themePreference: themeOf(user.settings?.themePreference),
-      // The legacy system has no verification flow; treat accounts as verified.
-      emailVerified: true,
-      provider: 'jwt',
-    };
-    next();
-  });
-};
-
-/**
- * Guards a route with whichever provider AUTH_PROVIDER selects. Use this everywhere instead
- * of importing a provider-specific middleware.
- */
-export const requireAuth: RequestHandler = (req, res, next) => {
-  const guard = isBetterAuth ? betterAuthGuard : legacyGuard;
-  guard(req, res, next);
 };
 
 export { getAuth } from './better-auth.js';

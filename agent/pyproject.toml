@@ -1,0 +1,61 @@
+[project]
+name = "agent"
+version = "0.1.0"
+description = "Agentic RAG over SEC filings — LangChain harness, Anthropic, S3 Vector Bucket"
+readme = "README.md"
+authors = [{ name = "Michael", email = "thomsonm685@hotmail.com" }]
+requires-python = ">=3.13"
+
+dependencies = [
+    # Agent harness
+    "deepagents>=0.7.53",
+    "langchain-anthropic>=1.9.1",
+    # API
+    "fastapi>=0.120.0",
+    "uvicorn[standard]>=0.40.0",
+    # Required by FastAPI for UploadFile/Form — multipart parsing is not built in,
+    # and without it POST /upload fails at import with a RuntimeError.
+    "python-multipart>=0.0.20",
+    # Config
+    "python-dotenv>=1.1.0",
+    # Retrieval: embeddings, the S3 vector store, and chunking
+    "langchain-huggingface>=0.3.0",
+    "langchain-aws>=1.0.0",
+    # Declared rather than relied on as a langchain-aws transitive: the document store
+    # imports it directly, so a resolution that drops it breaks the ingest.
+    "boto3>=1.35.0",
+    "langchain-text-splitters>=1.0.0",
+    "sentence-transformers>=5.0.0",
+    # Tracing
+    "langsmith>=0.16.0",
+]
+
+# No [project.scripts]. The previous entry, `agent = "agent:main"`, pointed at a module
+# and a function that do not exist. Console scripts also require building this as a
+# package, which it is not (see [tool.uv] below) — run it directly instead:
+#
+#   uv run uvicorn main:app --reload --port 8000
+#   uv run python -m embeddings.manual_upload --dir data/sec_data
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4.0",
+    "ruff>=0.14.0",
+]
+
+[tool.uv]
+# An application, not a distributable library: modules sit at the project root, there is
+# no `agent/__init__.py`, and nothing imports this from outside. `package = false` tells
+# uv to install the dependencies and skip building the project itself — which is also
+# what the Dockerfile assumes (`uv sync --no-install-project`).
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+exclude = [".venv"]
+
+[tool.ruff.lint.per-file-ignores]
+# B008 flags function calls in parameter defaults, but `File(...)` / `Form(...)` in the
+# signature is exactly how FastAPI declares multipart parameters — the idiom is correct.
+"main.py" = ["B008"]

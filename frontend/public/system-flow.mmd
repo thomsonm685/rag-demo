@@ -1,0 +1,68 @@
+flowchart TD
+    subgraph ingest["1 · Getting filings in"]
+        direction TB
+        upload(["Analyst drops a filing on /filings"]) --> post["POST /api/documents"]
+        bulk(["Bulk ingest script<br/>embeds in batches,<br/>resumes from a checkpoint"]) --> parse
+        post --> sign1["Sign the call"]
+        sign1 --> agentup["Agent: POST /upload"]
+        agentup --> parse["Read the SEC header block,<br/>derive one id: TICKER_FORM_DATE"]
+        parse --> chunk["Split into 1000-character passages<br/>with 200 characters of overlap"]
+        chunk --> stamp["Stamp the filing identity<br/>onto every passage"]
+        stamp --> embed["Turn each passage into a vector<br/>fin-mpnet-base"]
+        post --> indexed{"Did the agent index it?"}
+        indexed -->|No| drop[/"Nothing is written. The list never<br/>claims a filing the store lacks"/]
+    end
+
+    subgraph query["2 · Asking a question"]
+        direction TB
+        ask(["Analyst asks a question"]) --> chatpost["POST /api/chat"]
+        chatpost --> session{"Valid session?"}
+        session -->|No| unauth[/"401 UNAUTHORIZED"/]
+        session -->|Yes| quota{"Under 60 questions this hour?"}
+        quota -->|No| throttled[/"429 rate limited"/]
+        quota -->|Yes| sign2["HMAC sign: timestamp, method, path"]
+        sign2 --> verify{"Signature valid<br/>and under 300 seconds old?"}
+        verify -->|No| badsig[/"502 AGENT_AUTH_FAILED<br/>the two secrets disagree"/]
+        verify -->|Yes| agent["LangChain agent"]
+        agent --> tool["rag_search:<br/>search the filings, optionally one ticker"]
+        tool --> passages["Closest passages, each with its<br/>company, form, date and EDGAR link"]
+        passages --> claude["Claude writes the answer,<br/>marking each claim with its source"]
+        claude --> more{"Enough evidence to answer?"}
+        more -->|"No, search again"| tool
+        more -->|Yes| reply["Answer plus the passages behind it"]
+        reply --> margin["Citations move to the margin<br/>beside the claim they support"]
+    end
+
+    subgraph read["3 · Finding and reading the filings"]
+        direction TB
+        follow(["Analyst clicks a citation numeral"]) --> viewer["Filing viewer opens in a new tab,<br/>scrolled to the passage, highlighted"]
+        viewer --> getdoc["GET /api/documents/:id"]
+        list(["Analyst opens /filings"]) --> getdocs["GET /api/documents"]
+        getdocs --> merge["Merge catalogue rows with everything<br/>in documents/ — a bulk-loaded filing<br/>has no row and still appears"]
+        figures(["/overview and /pitch"]) --> corpus["GET /api/corpus, public<br/>recounted every 60 seconds"]
+        corpus --> merge
+    end
+
+    subgraph stores["Where it all lands"]
+        direction LR
+        vectors[("S3 Vector Bucket<br/>vectors + passage text<br/>+ filing metadata")]
+        original[("S3, documents/<br/>the filing text, unchanged")]
+        catalogue[("MongoDB<br/>catalogue row,<br/>metadata only")]
+        saved[("MongoDB<br/>saved thread,<br/>text only")]
+    end
+
+    embed ~~~ ask
+    margin --> follow
+    embed --> vectors
+    embed --> original
+    indexed -->|Yes| catalogue
+    margin --> saved
+    tool -. reads .-> vectors
+    getdoc -. reads .-> original
+    merge -. reads .-> catalogue
+    merge -. reads .-> original
+
+    classDef fail fill:#fde8e8,stroke:#c81e1e,color:#7f1d1d
+    classDef store fill:#e8f0fb,stroke:#28527a,color:#13293f
+    class drop,unauth,throttled,badsig fail
+    class vectors,catalogue,saved,original store

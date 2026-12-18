@@ -11,34 +11,27 @@ export const validate: RequestHandler = (req, res, next) => {
   next();
 };
 
-export const signupValidation = [
-  body('email').isEmail().normalizeEmail().withMessage('Valid email is required'),
-  body('password').isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
-  body('firstName').trim().notEmpty().withMessage('First name is required'),
-  body('lastName').trim().notEmpty().withMessage('Last name is required'),
-];
-
-export const loginValidation = [
-  body('email').isEmail().normalizeEmail().withMessage('Valid email is required'),
-  body('password').notEmpty().withMessage('Password is required'),
-];
-
 export const updateProfileValidation = [
   body('firstName').optional().trim().notEmpty().withMessage('First name cannot be empty'),
   body('lastName').optional().trim().notEmpty().withMessage('Last name cannot be empty'),
   body('email').optional().isEmail().normalizeEmail().withMessage('Valid email is required'),
 ];
 
-export const askValidation = [
-  body('messages')
-    .isArray({ min: 1, max: 100 })
-    .withMessage('messages must be an array of 1-100 turns'),
-  body('messages.*.role').isIn(['user', 'assistant']).withMessage('role must be user or assistant'),
-  body('messages.*.content').notEmpty().withMessage('Each message needs content'),
-  body('system').optional().isString().isLength({ max: 20000 }),
-  // Capped well under the model's 128k ceiling; raise deliberately, and stream when you do.
-  body('maxTokens').optional().isInt({ min: 1, max: 32000 }).toInt(),
-  body('effort').optional().isIn(['low', 'medium', 'high', 'xhigh', 'max']),
+/**
+ * Either a single `message` or a full `messages` history, never neither. The agent is
+ * stateless, so a multi-turn client resends the whole conversation.
+ */
+export const chatValidation = [
+  body('message')
+    .if(body('messages').not().exists())
+    .isString()
+    .trim()
+    .isLength({ min: 1, max: 8000 })
+    .withMessage('Provide `message` or `messages`'),
+  body('messages').optional().isArray({ min: 1, max: 50 }),
+  body('messages.*.role').optional().isIn(['user', 'assistant']),
+  body('messages.*.content').optional().isString().trim().isLength({ min: 1, max: 8000 }),
+  body('threadId').optional().isString().trim().isLength({ max: 128 }),
 ];
 
 export const updateSettingsValidation = [

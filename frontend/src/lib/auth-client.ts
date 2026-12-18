@@ -16,11 +16,15 @@ export const authClient = createAuthClient({
   plugins: [
     // Mirrors the `additionalFields` declared on the server so `session.user.firstName`
     // and friends are typed here too.
+    //
+    // `required: false` has to match the server (auth/better-auth.ts) exactly. Omitting it
+    // defaults to required, which makes signUp.email() demand every field — including
+    // themePreference, which the server fills in with a default.
     inferAdditionalFields({
       user: {
-        firstName: { type: 'string' },
-        lastName: { type: 'string' },
-        themePreference: { type: 'string' },
+        firstName: { type: 'string', required: false },
+        lastName: { type: 'string', required: false },
+        themePreference: { type: 'string', required: false },
       },
     }),
   ],

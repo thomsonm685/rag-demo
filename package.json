@@ -2,13 +2,15 @@
   "name": "template-v2",
   "version": "2.0.0",
   "private": true,
-  "description": "Hooks-only root package for shared tooling. Backend and frontend remain independent npm projects under ./backend and ./frontend.",
+  "description": "Root tooling (Husky, lint-staged, Prettier) plus the dev orchestrator. backend/, frontend/ and agent/ remain independent projects.",
   "scripts": {
+    "dev": "bash scripts/dev.sh",
     "prepare": "husky",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,yml,yaml,css}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,yml,yaml,css}\""
   },
   "devDependencies": {
+    "concurrently": "^10.1.0",
     "husky": "^9.1.7",
     "lint-staged": "^15.4.1",
     "prettier": "^3.4.2"

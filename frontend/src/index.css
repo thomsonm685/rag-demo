@@ -3,83 +3,563 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* ===========================================================================
+   Hue 217 — one hue, four lightnesses, one accent
+   ===========================================================================
+   Three rules generate almost everything below. A new component usually needs
+   only these:
+
+   1. Elevation is lightness, never shadow. bg / sidebar / card / muted are four
+      lightnesses of one hue. Nothing here casts a shadow — adding one breaks the
+      only depth cue the system has.
+   2. Interaction is a translucent overlay, never a colour change. Hover and press
+      lighten (dark) or darken (light) whatever is underneath, so a component never
+      needs to know what surface it sits on.
+   3. Status colour comes from tokens, never literals. `warning` and `critical` are
+      separate from the brand accent so re-theming the accent cannot move them.
+
+   Hue is 217 — blue, not the blue-green the surfaces started at. At 200 the dark
+   ground resolved to #101618, whose green channel sits above its red and reads as
+   teal; 217 drops it to #101318. Saturation and lightness are untouched, so the
+   shift is a hue rotation and nothing else. It also sits between the guide's 220
+   and the 210 accent, so ground and accent share a family.
+
+   `primary` stays at 210 and the status tokens keep their own hues — neither
+   should move when the ground does.
+
+   Values are stored as bare HSL triplets so any of them can be used at partial
+   opacity with a slash — hsl(var(--fg) / 0.7).
+   =========================================================================== */
+
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --radius: 0.5rem;
+  --bg: 217 24% 98%;
+  --sidebar: 217 20% 96%;
+  --card: 0 0% 100%;
+  --muted: 217 16% 94%;
+  --border: 217 14% 87%;
+  --input: 217 14% 87%;
+  --fg: 217 18% 12%;
+  --muted-fg: 217 9% 40%;
+
+  --primary: 210 51% 32%;
+  --primary-fg: 0 0% 100%;
+  --accent: 210 44% 92%;
+
+  --warning: 35 75% 41%;
+  --critical: 6 63% 46%;
+
+  /* The interaction overlay, at two strengths. */
+  --elev-1: rgba(0, 0, 0, 0.03);
+  --elev-2: rgba(0, 0, 0, 0.08);
+
+  /* Written in pixels on purpose. Named radius scales drift between projects;
+     these keep meaning one thing. */
+  --radius-control: 6px;
+  --radius-panel: 12px;
+  --radius-chip: 3px;
+
+  --font-sans: 'Space Grotesk', Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Oxanium', 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* The reading measure for the stream. */
+  --measure: 42rem;
 }
 
+/* Dark is the system's native mode; light is the override. The four surfaces
+   span 8% to 16% lightness — eight points. That is the defining constraint: a
+   reader scanning numeric data should notice the numbers, not the furniture. If
+   two adjacent surfaces look nearly identical, they are working. */
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.145 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.145 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.985 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.396 0.141 25.723);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.269 0 0);
-  --input: oklch(0.269 0 0);
-  --ring: oklch(0.439 0 0);
+  --bg: 217 20% 8%;
+  --sidebar: 217 18% 9%;
+  --card: 217 16% 11%;
+  --muted: 217 12% 15%;
+  --border: 217 12% 17%;
+  --input: 217 12% 23%;
+  --fg: 0 0% 96%;
+  --muted-fg: 217 6% 56%;
+
+  --primary: 210 70% 68%;
+  --primary-fg: 217 20% 8%;
+  --accent: 210 25% 15%;
+
+  --warning: 43 96% 56%;
+  --critical: 0 91% 71%;
+
+  --elev-1: rgba(255, 255, 255, 0.04);
+  --elev-2: rgba(255, 255, 255, 0.09);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --radius-lg: var(--radius);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-sm: calc(var(--radius) - 4px);
+  --color-bg: hsl(var(--bg));
+  --color-background: hsl(var(--bg));
+  --color-sidebar: hsl(var(--sidebar));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--fg));
+  --color-muted: hsl(var(--muted));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-foreground: hsl(var(--fg));
+  --color-muted-foreground: hsl(var(--muted-fg));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-fg));
+  --color-secondary: hsl(var(--muted));
+  --color-secondary-foreground: hsl(var(--fg));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--primary));
+  --color-destructive: hsl(var(--critical));
+  --color-destructive-foreground: hsl(var(--bg));
+  --color-warning: hsl(var(--warning));
+  --color-critical: hsl(var(--critical));
+  --color-ring: hsl(var(--primary));
+  --color-popover: hsl(var(--card));
+  --color-popover-foreground: hsl(var(--fg));
+
+  --font-sans: var(--font-sans);
+  --font-display: var(--font-display);
+  --font-mono: var(--font-mono);
+
+  --radius-sm: var(--radius-chip);
+  --radius-md: var(--radius-control);
+  --radius-lg: var(--radius-panel);
 }
 
 @layer base {
   * {
-    @apply border-border;
+    border-color: hsl(var(--border));
   }
+
   body {
-    @apply bg-background text-foreground antialiased;
-    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+    background: hsl(var(--bg));
+    color: hsl(var(--fg));
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
     min-height: 100vh;
+  }
+
+  /* Headings and titles only — the display face is a role, not a decoration. */
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  h1 {
+    font-size: clamp(1.5rem, 1.1rem + 1.6vw, 2.25rem);
+    line-height: 1.1;
+  }
+
+  h2 {
+    font-size: 1.0625rem;
+    line-height: 1.3;
+  }
+
+  h3 {
+    font-size: 0.9375rem;
+  }
+
+  /* Identifiers, counts, raw values. */
+  code,
+  kbd,
+  samp,
+  [data-figure] {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid hsl(var(--primary));
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* -------------------------------------------------------------------------
+     The micro-label — the signature move.
+     Marks anything the *system* is saying: a section eyebrow, a state, a count,
+     a disclaimer. Never for words a person wrote; the moment user content appears
+     in it, it stops meaning "the app is talking" and becomes decoration.
+     ------------------------------------------------------------------------- */
+  .label {
+    font-family: var(--font-sans);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: hsl(var(--muted-fg) / 0.7);
+  }
+
+  /* -------------------------------------------------------------------------
+     One overlay, every surface.
+     Translucent rather than a named colour, so a component does not need to know
+     its own background. This replaces per-context hover colours entirely.
+     ------------------------------------------------------------------------- */
+  .hover-elevate {
+    position: relative;
+  }
+
+  .hover-elevate::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    pointer-events: none;
+    /* Load-bearing: without it the overlay squares off the corners of every
+       rounded control on press. */
+    border-radius: inherit;
+    background: transparent;
+    transition: background-color 0.15s ease;
+  }
+
+  .hover-elevate:hover::after {
+    background: var(--elev-1);
+  }
+
+  .hover-elevate:active::after,
+  .hover-elevate[data-selected='true']::after {
+    background: var(--elev-2);
+  }
+
+  /* Inset by 1px on a bordered element, or the overlay sits on top of the border
+     and lightens it. */
+  .hover-elevate.bordered::after {
+    inset: -1px;
+  }
+
+  /* -------------------------------------------------------------------------
+     Surfaces
+     ------------------------------------------------------------------------- */
+  .card {
+    background: hsl(var(--card));
+    border: 1px solid hsl(var(--border));
+    border-radius: var(--radius-panel);
+  }
+
+  /* An inner panel keeps its heading and its spacing and loses its container.
+     The outer card still bounds the group, which is the only boundary a reader
+     needs. Cheaper than a rule telling authors not to nest. */
+  .card .card {
+    background: transparent;
+    border: 0;
+    padding: 0;
+  }
+
+  /* -------------------------------------------------------------------------
+     Status — chips outline, rules annotate. Never a filled badge.
+     ------------------------------------------------------------------------- */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    /* currentColor, so setting the text colour sets the outline. */
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    padding: 1px 7px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    line-height: 1.5;
+  }
+
+  .chip-monitor {
+    color: hsl(var(--warning));
+  }
+
+  .chip-flag {
+    color: hsl(var(--critical));
+  }
+
+  .chip-quiet {
+    color: hsl(var(--muted-fg));
+  }
+
+  /* The only 2px border in the system. Reserved for this meaning, so it reads as
+     an annotation rather than a container. */
+  .band {
+    border-left: 2px solid hsl(var(--border));
+    padding-left: 0.875rem;
+  }
+
+  .band-monitor {
+    border-left-color: hsl(var(--warning));
+  }
+
+  .band-flag {
+    border-left-color: hsl(var(--critical));
+  }
+
+  .band-accent {
+    border-left-color: hsl(var(--primary));
+  }
+
+  /* -------------------------------------------------------------------------
+     Structure — shell, stream, composer
+     ------------------------------------------------------------------------- */
+  .stream {
+    flex: 1;
+    /* The one non-obvious line: without it a flex child refuses to shrink below
+       its content and the composer is pushed off-screen instead of the stream
+       scrolling. */
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  /* A measure is a line-length cap, not an alignment. The stream centres it with
+     `mx-auto`; prose that sits under a left-anchored heading must not inherit
+     centring, or it drifts out from under its own title. */
+  .measure {
+    max-width: var(--measure);
+  }
+
+  /* A person's words, right-aligned, muted fill plus a hairline. The corner
+     nearest the author collapses to 3px — the only asymmetric radius in the
+     system, and the only thing marking authorship.
+
+     A saturated bubble would make the reader's own question the loudest thing on
+     screen when the answer is what they came for. Either half alone fails: a bare
+     outline disappears at these lightnesses, a fill with no edge loses its shape
+     where it meets a table. */
+  .bubble {
+    max-width: 85%;
+    margin-left: auto;
+    background: hsl(var(--muted));
+    border: 1px solid hsl(var(--border));
+    border-radius: var(--radius-panel) var(--radius-panel) 3px var(--radius-panel);
+    padding: 0.5rem 0.875rem;
+  }
+
+  .composer {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.5rem;
+    background: hsl(var(--card));
+    border: 1px solid hsl(var(--input));
+    border-radius: var(--radius-panel);
+    padding: 0.5rem 0.5rem 0.5rem 0.875rem;
+  }
+
+  .composer:focus-within {
+    border-color: hsl(var(--primary));
+  }
+
+  .composer textarea {
+    flex: 1;
+    resize: none;
+    border: 0;
+    background: none;
+    padding: 0.25rem 0;
+    font: inherit;
+    color: hsl(var(--fg));
+    outline: none;
+  }
+
+  .composer textarea::placeholder {
+    color: hsl(var(--muted-fg));
+  }
+
+  /* -------------------------------------------------------------------------
+     The citation apparatus — numerals beside the claim they support.
+     ------------------------------------------------------------------------- */
+  .apparatus {
+    display: grid;
+    grid-template-columns: 2.25rem minmax(0, 1fr);
+    column-gap: 0.75rem;
+  }
+
+  .marker {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    line-height: 1.7;
+    color: hsl(var(--primary));
+    text-align: right;
+    border: 0;
+    background: none;
+    padding: 0 2px;
+    border-radius: var(--radius-chip);
+    cursor: pointer;
+  }
+
+  .marker:hover,
+  .marker[data-active='true'] {
+    background: var(--elev-2);
+  }
+
+  .register > * + * {
+    border-top: 1px solid hsl(var(--border));
+  }
+
+  @media (max-width: 40rem) {
+    .apparatus {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 0.25rem;
+    }
+
+    .apparatus > .markers {
+      text-align: left;
+    }
+  }
+
+  /* -------------------------------------------------------------------------
+     The deck — /overview only.
+     A pitch page is not an instrument panel, so it is allowed scale the app is
+     not. What it may not do is invent colour or shadow: rhythm comes from the
+     same four surface lightnesses, alternating section to section.
+     ------------------------------------------------------------------------- */
+  .slide {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 88vh;
+    padding-block: 5rem;
+  }
+
+  .slide-tight {
+    min-height: 0;
+    padding-block: 5rem;
+  }
+
+  /* The one statement per section. Oxanium at a size the app never uses. */
+  .headline {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: clamp(2rem, 1.1rem + 4.2vw, 4.75rem);
+    line-height: 1.02;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+
+  .headline-sm {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: clamp(1.5rem, 1rem + 2.2vw, 2.75rem);
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+
+  /* A figure at display scale. Mono, because it is a reading. */
+  .figure-xl {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: clamp(2.25rem, 1.4rem + 3.6vw, 4rem);
+    line-height: 1;
+    letter-spacing: -0.04em;
+  }
+
+  /* The one loud moment: an accent ground, used exactly once on the page.
+     Named `accent-ground`, not `invert` — Tailwind ships an `invert` *filter* utility,
+     and a utility beats a component layer, so the class was silently applying
+     `filter: invert(1)` to the whole section and turning the blue amber. */
+  .accent-ground {
+    background: hsl(var(--primary));
+    color: hsl(var(--primary-fg));
+  }
+
+  .accent-ground .label {
+    color: hsl(var(--primary-fg) / 0.7);
+  }
+
+  /* Section rule that reads as a slide edge rather than a paragraph divider. */
+  .edge {
+    border-top: 1px solid hsl(var(--border));
+  }
+
+  /* A ticker in the coverage grid. Mono, because it is an identifier. */
+  .ticker {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.02em;
+    border: 1px solid hsl(var(--border));
+    border-radius: var(--radius-chip);
+    padding: 4px 6px;
+    text-align: center;
+    color: hsl(var(--muted-fg));
+  }
+
+  /* -------------------------------------------------------------------------
+     Model output
+     ------------------------------------------------------------------------- */
+  .prose > * + * {
+    margin-top: 0.75rem;
+  }
+
+  .prose ul,
+  .prose ol {
+    padding-left: 1.25rem;
+    list-style: revert;
+  }
+
+  .prose li + li {
+    margin-top: 0.25rem;
+  }
+
+  .prose strong {
+    font-weight: 600;
+  }
+
+  .prose code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: hsl(var(--muted));
+    border-radius: var(--radius-chip);
+    padding: 0.1em 0.3em;
+  }
+
+  .prose pre {
+    overflow-x: auto;
+    background: hsl(var(--muted));
+    border-radius: var(--radius-control);
+    padding: 0.75rem;
+  }
+
+  .prose pre code {
+    background: none;
+    padding: 0;
+  }
+
+  .prose blockquote {
+    border-left: 2px solid hsl(var(--border));
+    padding-left: 0.875rem;
+    color: hsl(var(--muted-fg));
+  }
+
+  .prose table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .prose th,
+  .prose td {
+    border-bottom: 1px solid hsl(var(--border));
+    padding: 0.375rem 0.75rem 0.375rem 0;
+    text-align: left;
+  }
+
+  .prose th {
+    font-weight: 600;
+  }
+
+  .prose a {
+    color: hsl(var(--primary));
+    text-underline-offset: 4px;
+  }
+
+  .prose a:hover {
+    text-decoration: underline;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

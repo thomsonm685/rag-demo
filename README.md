@@ -1,166 +1,132 @@
-# Template V2
+# Agentic RAG — SEC filings
 
-Two independent npm projects in one repo:
+Retrieval-augmented question answering over public SEC filings, with citations returned
+alongside every answer.
 
-- `backend/` — Node 20+, Express 5, MongoDB (Mongoose), TypeScript, Better Auth, optional Postgres, S3, email and AI.
-- `frontend/` — Vite 6, React 19 (+ React Compiler), Tailwind CSS v4, TypeScript, shadcn/ui, React Router 7.
+Three processes:
 
-The repo root holds only shared tooling (Husky, lint-staged, Prettier). Each app has its own `package.json`, lockfile, and CI job.
+| Directory   | Language          | Responsibility                                                                |
+| ----------- | ----------------- | ----------------------------------------------------------------------------- |
+| `agent/`    | Python            | LangChain harness, Anthropic API, embeddings, S3 Vector Bucket, LangSmith     |
+| `backend/`  | Node 20+ / TS     | Express 5 + MongoDB: auth, document metadata, uploads, chat history, proxying |
+| `frontend/` | React 19 + Vite 6 | `/chat`, `/upload`, `/login`, `/document-analysis`                            |
+
+`backend/` and `frontend/` are two independent npm projects — separate `package.json`,
+separate lockfile, separate `node_modules`, separate CI job. The repo root holds only
+shared tooling (Husky, lint-staged, Prettier). There is no workspace linking; never add
+one app as a dependency of the other.
+
+**Every LLM call belongs in `agent/`.** The Node backend is not an AI client — it holds no
+model SDK and no API key. Keeping that boundary is what makes LangSmith a complete trace of
+the system rather than half of it.
 
 ## Documentation
 
-Three documents, three readers:
+| File                                 | For                                             |
+| ------------------------------------ | ----------------------------------------------- |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Claude, or an engineer about to write code here |
+| `README.md` (this file)              | Setup, scripts, API surface, env vars           |
 
-| File                                         | For                                             | Contents                                                                               |
-| -------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------- |
-| [`ARCHITECTURE.md`](ARCHITECTURE.md)         | Claude, or an engineer about to write code here | Full file map, the conventions that break the build if ignored, how to extend, gotchas |
-| `README.md` (this file)                      | A developer who just cloned the repo            | Setup, scripts, API surface, env vars                                                  |
-| [`docs/first-app.html`](docs/first-app.html) | Someone non-technical building their first app  | Four-step getting-started guide, published as an Artifact                              |
-
-Plus one that only applies if you were asked for it:
-[`backend/src/integrations/README.md`](backend/src/integrations/README.md) — dormant
-Everstream / Everagentic scaffolding, off by default and safe to delete.
-
-**Read `ARCHITECTURE.md` before writing any code in this repo or in an app generated from
-it.** It documents the things that silently break — notably that backend relative imports
-must end in `.js`, and that every API response goes through the `successResponse` /
-`errorResponse` envelope.
-
-To re-audit the repo and bring all three back in sync after a change, run the
-`refresh-docs` skill (`.claude/skills/refresh-docs/`).
-
-## Building an app from this template
-
-The [`app-builder`](plugins/app-builder/) plugin turns this template into a project that
-is ready to build, through a plain-English conversation — no terminal knowledge required.
-It interviews the person about their idea, clones and installs this template, writes the
-spec into `seed-documentation/`, starts a local MongoDB and Postgres (no installer, no
-Docker, no Atlas account), verifies the untouched template passes its own checks, and then
-offers to build v1 from the spec. It also ships the `code-report` skill, which publishes a
-one-page record of what changed after any sizeable edit.
-
-### First: GitHub access
-
-**This repo is private.** Cloning it, and adding it (or Grimoire) as a plugin marketplace,
-both go through git against a private repo — so the machine needs GitHub credentials and
-the account needs access to this repo. Check in under a second:
-
-```bash
-GIT_TERMINAL_PROMPT=0 git ls-remote -q https://github.com/thomsonm685/MERN-TEMPLATE.git HEAD   >/dev/null 2>&1 && echo "access OK" || echo "no access — see below"
-```
-
-| Result                 | Fix                                                                                                                                                                                           |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `access OK`            | Nothing to do.                                                                                                                                                                                |
-| No credentials         | `gh auth login` → GitHub.com → HTTPS → **Yes** to "Authenticate Git with your GitHub credentials?" → login with a browser. Already signed into `gh`? `gh auth setup-git` is the missing half. |
-| `repository not found` | That is **permission**, not a missing repo — GitHub 404s private repos you can't see. Ask the owner to add your account as a collaborator (read access is enough) and accept the invite.      |
-
-No `gh`? <https://cli.github.com>, or `brew install gh`. An SSH key or a `repo`-scoped
-personal access token also work; `gh` is just the shortest path.
-
-### Then: install
-
-**From this repo**, in a clone:
-
-```bash
-git clone https://github.com/thomsonm685/MERN-TEMPLATE.git
-cd MERN-TEMPLATE
-bash scripts/install-plugins.sh      # registers this repo and installs every plugin in it
-```
-
-Or, inside Claude Code, the same two steps by hand:
-
-```bash
-/plugin marketplace add ./           # the trailing slash matters; a bare "." is rejected
-/plugin install app-builder@mern-template
-```
-
-**From Grimoire**, the shared private marketplace — same credentials, different repo:
-
-```bash
-/plugin marketplace add odyssey-core/grimoire
-/plugin install app-builder@grimoire
-```
-
-Either way: restart Claude Code, then say `build me an app` in any folder — including this
-one. Said from inside a clone of this repo, the skill sets the app up **in place** instead
-of cloning a second copy.
-
-Three skills come with it:
-
-| Skill         | Say                     | Does                                                                                     |
-| ------------- | ----------------------- | ---------------------------------------------------------------------------------------- |
-| `new-app`     | "build me an app"       | Interview → template installed → spec sheets filled → local databases running → build v1 |
-| `code-report` | "show me a code report" | A one-page record of what changed, where, and why. Run it after any sizeable change.     |
-| `app-docs`    | "document my app"       | A Stripe-style reference site for the finished app — one self-contained HTML file.       |
-
-The plugins live in this repo under `plugins/`; [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json)
-is the index, and Grimoire only holds a pointer. Bump the version in a plugin's
-`.claude-plugin/plugin.json` when you change it — teammates pick it up with
-`/plugin marketplace update`.
+**Read `ARCHITECTURE.md` before writing any backend code.** It documents the things that
+silently break — notably that backend relative imports must end in `.js`, and that every
+API response goes through the `successResponse` / `errorResponse` envelope.
 
 ## Prerequisites
 
-- Node.js 20+
-- npm 10+
-- A database to talk to. You do **not** need to install MongoDB or Postgres, or start them
-  yourself — `npm run dev` in `backend/` starts whichever one isn't already running (see
-  [Local databases](#local-databases-no-install-required)). Docker and system installs work
-  too.
+- Node.js 20+ and npm 10+
+- Python (see `agent/.python-version`) — `agent/` uses `uv`
+- You do **not** need to install MongoDB. `npm run dev` in `backend/` starts it for you
+  (see [Local database](#local-database-no-install-required)).
 
 ## First-time setup
 
 ```bash
-# Install shared tooling + git hooks at the repo root
+# Shared tooling + git hooks at the repo root
 npm install
 
-# Install each app
+# Each app
 cd backend && npm install
 cd ../frontend && npm install
 
-# Optional: only if you want to override the development defaults
-# cp .env.example .env
+# Optional: only to override the development defaults
+# cp backend/.env.example backend/.env
 ```
-
-Edit `backend/.env` and set a real `JWT_SECRET` (≥32 chars) and `MONGODB_URI`.
 
 ## Day-to-day
 
-```bash
-# Terminal 1 – backend (starts the local databases first, then auto-reloads on save)
-cd backend && npm run dev
+All three services, one terminal:
 
-# Terminal 2 – frontend (Vite proxies /api to the backend)
-cd frontend && npm run dev
+```bash
+npm run dev          # from the repo root
 ```
 
-Frontend is served at <http://localhost:5173>; backend at <http://localhost:3000>. The Vite dev server proxies `/api/*` to the backend, so the browser only ever talks to one origin.
+| Service  | URL                   |
+| -------- | --------------------- |
+| Frontend | http://localhost:5173 |
+| Backend  | http://localhost:3000 |
+| Agent    | http://localhost:8000 |
 
-`npm run dev` runs `scripts/ensure-db.ts` before the server: for every database your `.env`
-points at a local host it probes the port and, if nothing is listening, starts it in the
-background and waits until it answers. So there is no third terminal, no ordering to get
-right, and no `ECONNREFUSED` on a fresh clone or after a reboot. The databases keep running
-after you stop the dev server — `npm run db:stop` when you want them down, `npm run db:status`
-to see what's up. Use `npm run dev:no-db` if you manage the databases yourself.
+Ctrl-C stops all three. MongoDB is left running on purpose — `cd backend && npm run db:stop`
+to bring it down.
+
+`scripts/dev.sh` does three things before starting anything, each of which is a failure that
+is otherwise silent:
+
+1. **Derives the agent secret.** Outside production the backend derives its shared secret
+   from `JWT_SECRET`, which the agent cannot know — so it would reject every call with a
+   401 and `/api/chat` would 502 with nothing obviously wrong in either log. The script asks
+   the backend's own config module for the value and exports it to the agent, rather than
+   duplicating the derivation. An explicit `AGENT_SHARED_SECRET` always wins.
+2. **Unsets `HF_HUB_OFFLINE` / `HF_DATASETS_OFFLINE`** for the child processes. When set,
+   the embedding model cannot download and the ingest fails with a misleading
+   "couldn't connect to huggingface.co".
+3. **Checks the three ports are free**, and refuses to start if not. This one matters more
+   than it sounds: another clone of this template on `:3000` serves `/health` and the
+   identical `{ success: false, error: { code: "NOT_FOUND" } }` envelope, so every probe
+   looks like a working backend that is merely missing your new routes.
+
+Ports can be moved when something else owns them:
+
+```bash
+PORT=3101 AGENT_PORT=8101 npm run dev
+```
+
+To run one service on its own:
+
+```bash
+cd backend  && npm run dev     # starts MongoDB first, then tsx watch
+cd frontend && npm run dev     # Vite, proxies /api to the backend
+cd agent    && uv run uvicorn main:app --reload --port 8000
+```
+
+Frontend at <http://localhost:5173>; backend at <http://localhost:3000>. The Vite dev
+server proxies `/api/*` to the backend, so the browser only ever talks to one origin.
+
+`npm run dev` runs `scripts/ensure-db.ts` before the server: if `MONGODB_URI` points at a
+local host it probes the port and, if nothing is listening, starts MongoDB in the background
+and waits until it answers. No third terminal, no ordering to get right, no `ECONNREFUSED`
+on a fresh clone or after a reboot. The database keeps running after you stop the dev
+server — `npm run db:stop` to bring it down, `npm run db:status` to see what's up. Use
+`npm run dev:no-db` if you manage it yourself.
 
 ## Scripts
 
 ### Backend (`cd backend`)
 
-| Command               | What it does                                                |
-| --------------------- | ----------------------------------------------------------- |
-| `npm run dev`         | Start the local databases, then Express with `tsx watch`    |
-| `npm run dev:no-db`   | Start Express only — don't touch the databases              |
-| `npm run db`          | Start local Mongo + Postgres in the foreground (no install) |
-| `npm run db:status`   | What the app will connect to, and whether it's up           |
-| `npm run db:stop`     | Stop the local databases this project started               |
-| `npm run db:reset`    | Stop them and delete the local database data                |
-| `npm run email:check` | Verify the Resend key and sending domain                    |
-| `npm run build`       | Emit JS to `dist/`                                          |
-| `npm start`           | Run the compiled output (used by Docker)                    |
-| `npm run lint`        | ESLint                                                      |
-| `npm run typecheck`   | `tsc --noEmit`                                              |
-| `npm test`            | Vitest — unit, route and database integration               |
+| Command               | What it does                                         |
+| --------------------- | ---------------------------------------------------- |
+| `npm run dev`         | Start MongoDB, then Express with `tsx watch`         |
+| `npm run dev:no-db`   | Start Express only — don't touch the database        |
+| `npm run db`          | Start a local MongoDB in the foreground (no install) |
+| `npm run db:status`   | What the app will connect to, and whether it's up    |
+| `npm run db:stop`     | Stop the local MongoDB this project started          |
+| `npm run db:reset`    | Stop it and delete the local database data           |
+| `npm run email:check` | Verify the Resend key and sending domain             |
+| `npm run build`       | Emit JS to `dist/`                                   |
+| `npm start`           | Run the compiled output (used by Docker)             |
+| `npm run lint`        | ESLint                                               |
+| `npm run typecheck`   | `tsc --noEmit`                                       |
+| `npm test`            | Vitest — unit, route and database integration        |
 
 ### Frontend (`cd frontend`)
 
@@ -175,22 +141,136 @@ to see what's up. Use `npm run dev:no-db` if you manage the databases yourself.
 
 ### Root
 
-| Command                | What it does               |
-| ---------------------- | -------------------------- |
-| `npm run format`       | Prettier across the repo   |
-| `npm run format:check` | CI-friendly Prettier check |
+| Command                | What it does                             |
+| ---------------------- | ---------------------------------------- |
+| `npm run dev`          | Backend + frontend + agent, one terminal |
+| `npm run format`       | Prettier across the repo                 |
+| `npm run format:check` | CI-friendly Prettier check               |
 
 A pre-commit hook (Husky + lint-staged) runs Prettier and ESLint on staged files.
 
+## API surface (current)
+
+| Method | Path                         | Auth    | Notes                              |
+| ------ | ---------------------------- | ------- | ---------------------------------- |
+| GET    | `/health`                    | public  | Liveness probe                     |
+| GET    | `/`                          | public  | Redirect to `FRONTEND_URL`         |
+| POST   | `/api/auth/sign-up/email`    | public  | Email + password, sets a session   |
+| POST   | `/api/auth/sign-in/email`    | public  | Sets a session cookie              |
+| GET    | `/api/auth/get-session`      | cookie  | Current session and user           |
+| POST   | `/api/auth/sign-out`         | cookie  | Clears the session                 |
+| \*     | `/api/auth/*`                | —       | Everything else Better Auth serves |
+| PUT    | `/api/user/:userID`          | session | Update profile (own user only)     |
+| PUT    | `/api/user/:userID/settings` | session | Update theme preference            |
+
+`/api/*` is rate limited to 300 requests / 15 min per IP.
+
+Responses follow `{ success, message, data }` for OK and
+`{ success: false, error: { message, code, details } }` for failures. Better Auth is the one
+exception — it serves `/api/auth` in its own shape.
+
+**Not yet built**, and the bulk of the work ahead: document upload routes, the chat route
+that proxies to `agent/`, document and conversation models, and the four frontend pages.
+The upload plumbing (`middleware/upload.ts`, `utils/storage.ts`) is ready to mount.
+
+## Authentication
+
+[Better Auth](https://better-auth.com) owns `/api/auth`, keeps sessions in httpOnly
+cookies, and stores credentials in their own collection — never on the user document. It
+uses the same MongoDB connection the app already has, so nothing else is required.
+
+### Signing in
+
+**There is no public sign-up.** `/api/auth/sign-up/email` returns
+`EMAIL_PASSWORD_SIGN_UP_DISABLED` and the login page has no registration form, because an
+open endpoint here is an open door to an account that can spend Anthropic tokens.
+
+Create accounts from the backend:
+
+```bash
+cd backend
+npm run seed:user                                     # the demo account
+npm run seed:user -- you@acme.com 'your-password'     # a specific one
+npm run seed:user -- you@acme.com 'pw' Jane Doe
+```
+
+The script enables sign-up for its own process only — the running server stays closed. It
+is idempotent: re-running on an existing email reports that and changes nothing. It does
+not reset a password; delete the user and re-run, or use the reset flow.
+
+To re-open public registration, set `AUTH_ALLOW_SIGNUP=true` and restore the sign-up branch
+in `frontend/src/pages/Login.tsx`.
+
+`AUTH_MIN_PASSWORD_LENGTH` defaults to **6**, not the usual 8. Better Auth enforces it on
+**sign-in as well as sign-up**, so raising it above the length of an existing password
+locks that account out with a plain "wrong password" and no clue why. Raise it to 8 or more
+— and reissue any shorter passwords — before this is exposed outside the demo.
+
+### Writing protected routes
+
+```ts
+import { requireAuth } from '../auth/index.js';
+
+router.get('/things', requireAuth, (req, res) => {
+  const { id, email, firstName } = req.authUser!;
+  // ...
+});
+```
+
+`req.authUser.id` is an opaque string, not a Mongo `ObjectId`. Type owner fields as
+`String` and compare ids as strings.
+
+### Data model
+
+Better Auth creates its own collections on first use:
+
+| Collection     | Holds                                                         |
+| -------------- | ------------------------------------------------------------- |
+| `user`         | `name`, `email`, `emailVerified`, plus the additional fields  |
+| `account`      | Credentials — the password hash lives here, never on `user`   |
+| `session`      | Active sessions: token, expiry, IP, user agent                |
+| `verification` | Email-verification / reset tokens (created when first needed) |
+
+Three `additionalFields` are declared on `user`: `firstName`, `lastName`,
+`themePreference` (default `'dark'`).
+
+### Frontend
+
+`frontend/src/lib/auth-client.ts` exports a typed client:
+
+```ts
+import { signIn, signUp, signOut, useSession } from '@/lib/auth-client.ts';
+
+const { data: session } = useSession();
+await signIn.email({ email, password });
+```
+
+It deliberately sets no `baseURL`, so calls go to `/api/auth` on the current origin and the
+Vite proxy forwards them. That keeps the session cookie first-party — no CORS preflight and
+nothing for browser third-party-cookie blocking to reject.
+
+### Notes
+
+- **Password reset and email verification are wired to Resend.** Better Auth generates the
+  link and hands it to the email triggers, so with no `RESEND_API_KEY` the reset link is
+  logged to the console and still works locally.
+- **`BETTER_AUTH_DB_TRANSACTIONS` stays off by default.** MongoDB transactions need a
+  replica set; a standalone `mongod` — including `docker compose up mongo` — rejects them.
+  Turn it on for Atlas or any replica set. (`npm run db` runs a single-node replica set, so
+  it supports them.)
+- The Better Auth handler is mounted **before** `express.json()` in `app.ts`. It reads the
+  raw request stream; a body parser that has already consumed it yields empty payloads.
+- Express 5 spells the wildcard `/api/auth/*splat`, not `/api/auth/*`.
+
 ## S3 object storage (optional)
 
-Images, video and documents. Like Postgres, it ships wired but **inert**: with `AWS_S3_BUCKET`
-unset, `connectS3()` logs a debug line and returns `null`, and every non-upload route works
-unchanged. Name a bucket and it connects at boot.
+Where uploaded filings land. Like everything optional here it ships wired but **inert**:
+with `AWS_S3_BUCKET` unset, `connectS3()` logs a debug line and returns `null`, and every
+non-upload route works unchanged. Name a bucket and it connects at boot.
 
 ```bash
 # backend/.env
-AWS_S3_BUCKET=my-app-media
+AWS_S3_BUCKET=my-filings
 AWS_REGION=us-east-1
 AWS_ACCESS_KEY_ID=...        # optional — see below
 AWS_SECRET_ACCESS_KEY=...
@@ -203,43 +283,45 @@ avoids long-lived keys in your environment. Setting one key without the other is
 Because it is plain S3 API, `AWS_S3_ENDPOINT` points the same code at **Cloudflare R2, MinIO,
 DigitalOcean Spaces or Backblaze B2**.
 
+> This is the document store, and it is separate from the **S3 Vector Bucket** the agent
+> embeds into. Don't conflate the two buckets.
+
 ### Uploading
 
 `src/utils/storage.ts` wraps the SDK. Two upload paths, and the choice matters:
 
-**Small files through your server** — avatars, thumbnails, documents:
+**Small files through your server** — a single filing, a thumbnail, a document:
 
 ```ts
-import { uploadImage, uploadErrorHandler } from '../middleware/upload.js';
+import { uploadImage, withUploadErrors } from '../middleware/upload.js';
 import { buildObjectKey, uploadObject, getPublicUrl } from '../utils/storage.js';
 
 router.post(
-  '/avatar',
-  protect,
-  uploadImage.single('file'),
-  uploadErrorHandler,
+  '/documents',
+  requireAuth,
+  withUploadErrors(uploadImage.single('file')),
   async (req, res) => {
     const file = req.file!;
     const key = await uploadObject({
-      key: buildObjectKey(file.originalname, `avatars/${req.user!._id}`),
+      key: buildObjectKey(file.originalname, `filings/${req.authUser!.id}`),
       body: file.buffer,
       contentType: file.mimetype,
     });
-    res.json(successResponse({ key, url: getPublicUrl(key) }, 'Avatar uploaded'));
+    res.json(successResponse({ key, url: getPublicUrl(key) }, 'Document uploaded'));
   },
 );
 ```
 
-**Large files straight to S3** — video, anything over ~50MB. Hand the browser a presigned URL
-so the bytes never touch Node:
+**Large files straight to S3** — a multi-hundred-megabyte filing archive. Hand the browser a
+presigned URL so the bytes never touch Node:
 
 ```ts
-const key = buildObjectKey(filename, 'videos');
-const url = await getUploadUrl(key, 'video/mp4'); // client PUTs the file to this URL
+const key = buildObjectKey(filename, 'filings');
+const url = await getUploadUrl(key, 'application/pdf'); // client PUTs the file to this URL
 ```
 
-The multer middleware buffers files in memory, which is the right trade for images but would
-put a 2GB video into RSS — use the presigned path for those.
+The multer middleware buffers files in memory, which is the right trade for small documents
+but would put a 2GB archive into RSS — use the presigned path for those.
 
 `withUploadErrors()` turns rejected files (wrong type, too large) into 400s in the standard
 error envelope. Prefer it to mounting `uploadErrorHandler` mid-route: a 4-argument error
@@ -262,181 +344,22 @@ handler's `req`/`res` implicitly `any`.
 | `buildObjectKey(filename, prefix?)`                               | Timestamped, slugified, collision-proof key                                              |
 
 Always run user filenames through `buildObjectKey()` — it slugifies, appends a random suffix
-so two `photo.jpg` uploads never overwrite each other, and strips path traversal.
+so two `10-K.pdf` uploads never overwrite each other, and strips path traversal.
 
 ### Notes
 
 - **ACLs are off by default.** Buckets created since April 2023 have Object Ownership set to
-  "bucket owner enforced" and reject any ACL with `AccessControlListNotSupported`. Serve public
-  files through CloudFront or a bucket policy. `AWS_S3_ACL` exists for older buckets.
-- **A failed bucket check warns rather than exits**, unlike Mongo and Postgres. An object-level
-  IAM policy (`GetObject`/`PutObject` without `s3:ListBucket`) legitimately returns 403 from
+  "bucket owner enforced" and reject any ACL with `AccessControlListNotSupported`. Serve
+  public files through CloudFront or a bucket policy. `AWS_S3_ACL` exists for older buckets.
+- **A failed bucket check warns rather than exits**, unlike Mongo. An object-level IAM policy
+  (`GetObject`/`PutObject` without `s3:ListBucket`) legitimately returns 403 from
   `HeadBucket` while uploads work fine, and S3 is not needed to serve ordinary requests.
 - Presigned PUTs require `requestChecksumCalculation: 'WHEN_REQUIRED'`, already set in
-  `config/s3.ts` — the SDK v3 default signs a checksum of an empty body and S3 then rejects the
-  real upload with a 403.
-
-## Authentication
-
-[Better Auth](https://better-auth.com) is the default. It owns `/api/auth`, keeps sessions in
-httpOnly cookies, and stores credentials in their own collection — never on the user document.
-
-```bash
-# backend/.env
-AUTH_PROVIDER=better-auth      # the default
-# BETTER_AUTH_SECRET=...       # falls back to JWT_SECRET
-```
-
-Nothing else is required: it uses the same MongoDB connection the app already has.
-
-### Switching back to the legacy JWT system
-
-The template's original hand-rolled auth is still here, working, and marked `LEGACY`:
-
-```bash
-AUTH_PROVIDER=jwt
-```
-
-That is the whole change. `/api/auth` goes back to `POST /signup`, `POST /login` and
-`GET /me` with bearer tokens, and Better Auth stops being mounted. Both paths are covered by
-tests (`tests/auth.test.ts` and `tests/auth-legacy.test.ts`) so the fallback cannot rot.
-
-To delete Better Auth for good: remove `src/auth/`, drop the `isBetterAuth` branches in
-`src/app.ts`, point `src/routes/user.ts` back at `protect`, uninstall `better-auth`, and
-remove the LEGACY banners from `middleware/auth.ts`, `controllers/authController.ts` and
-`routes/auth.ts`.
-
-### Writing protected routes
-
-Use `requireAuth` and read `req.authUser`. Both are provider-neutral, which is what lets
-`AUTH_PROVIDER` be flipped without touching route code:
-
-```ts
-import { requireAuth } from '../auth/index.js';
-
-router.get('/things', requireAuth, (req, res) => {
-  const { id, email, firstName } = req.authUser!;
-  ...
-});
-```
-
-Do not reach for `req.user` (the legacy Mongoose document) or a Better Auth session directly.
-
-### The two user stores are separate
-
-Better Auth writes to `user`, `session` and `account`; the legacy system writes to Mongoose's
-`users`. They never share a document, which is what makes switching safe — but it also means
-**accounts do not carry across**. A user created under one provider cannot sign in under the
-other. Migrating real users between the two is a data-migration job, not a config change.
-
-The template's first/last name split is preserved through Better Auth's `additionalFields`
-(`firstName`, `lastName`, `themePreference`), so `req.authUser` looks the same either way.
-
-### Frontend
-
-`frontend/src/lib/auth-client.ts` exports a typed client:
-
-```ts
-import { signIn, signUp, signOut, useSession } from '@/lib/auth-client.ts';
-
-const { data: session } = useSession();
-await signIn.email({ email, password });
-```
-
-It deliberately sets no `baseURL`, so calls go to `/api/auth` on the current origin and the
-Vite proxy forwards them. That keeps the session cookie first-party — no CORS preflight and
-nothing for browser third-party-cookie blocking to reject.
-
-### Notes
-
-- **Password reset and email verification are wired to Resend.** Better Auth generates the
-  link and hands it to the template's email triggers, so with no `RESEND_API_KEY` the reset
-  link is logged to the console and still works locally.
-- **`BETTER_AUTH_DB_TRANSACTIONS` stays off by default.** MongoDB transactions need a replica
-  set; a standalone `mongod` — including `docker compose up mongo` — rejects them with
-  _"Transaction numbers are only allowed on a replica set member or mongos"_. Turn it on for
-  Atlas or any replica set. (`npm run db` runs a single-node replica set, so it supports them.)
-- The Better Auth handler is mounted **before** `express.json()` in `app.ts`. It reads the raw
-  request stream; a body parser that has already consumed it yields empty payloads.
-- Express 5 spells the wildcard `/api/auth/*splat`, not `/api/auth/*`.
-
-## AI — Claude (optional)
-
-Two routes that talk to Claude, gated on one key. **With `ANTHROPIC_API_KEY` unset they are
-not mounted at all** — `/api/ai` 404s like any unknown path and none of the AI code runs. Set
-the key and they are live on the next boot. Nothing else is required.
-
-```bash
-# backend/.env
-ANTHROPIC_API_KEY=sk-ant-...
-```
-
-| Method | Path              | Auth    | Returns                                 |
-| ------ | ----------------- | ------- | --------------------------------------- |
-| POST   | `/api/ai/message` | session | One JSON reply in the standard envelope |
-| POST   | `/api/ai/stream`  | session | Server-Sent Events: `delta` → `done`    |
-
-```bash
-curl -X POST http://localhost:3000/api/ai/message \
-  -H 'content-type: application/json' -b cookies.txt \
-  -d '{"messages":[{"role":"user","content":"Write a haiku about Express"}]}'
-```
-
-Both take `{ messages, system?, maxTokens?, effort? }`. `messages` is the standard
-`[{ role, content }]` history — the API is stateless, so send the whole conversation each
-time.
-
-### Calling it from your own code
-
-Skip the HTTP layer and use the service directly:
-
-```ts
-import { ask } from '../ai/index.js';
-
-const { text, usage } = await ask({
-  messages: [{ role: 'user', content: `Summarise: ${article}` }],
-  system: 'Reply in two sentences.',
-  effort: 'low', // cheap and fast for simple work
-});
-```
-
-`askStream(options, onText)` is the streaming equivalent and resolves with the same result
-once the stream ends.
-
-### Defaults, and why
-
-- **`claude-opus-5`** with **adaptive thinking** — the model decides how hard to think per
-  request. The older fixed `budget_tokens` form is rejected outright by current models.
-- **`effort: high`** (the API default). Drop to `low` for classification and simple
-  extraction; raise to `xhigh`/`max` when correctness matters more than cost.
-- **`max_tokens: 16000`** — high enough that replies are not truncated mid-thought. Above
-  ~32000, use the streaming route so the request cannot hit an HTTP timeout.
-- **Refusal fallback is on.** If Claude declines on safety grounds the API re-runs the
-  request on a fallback model inside the same call. Set `ANTHROPIC_REFUSAL_FALLBACK=false` to
-  turn it off — required if you point the SDK at Bedrock, Vertex or Foundry, which do not
-  support it.
-
-### Cost and abuse
-
-These routes spend money on every call, so unlike the rest of `/api` they are **not** open:
-
-- **Authentication is required** — they use the same `requireAuth` as everything else.
-- **A separate rate limit**, `AI_RATE_LIMIT_PER_HOUR` (default 60), keyed by **user id**
-  rather than IP so colleagues behind one office NAT do not exhaust each other's allowance.
-- `maxTokens` is capped at 32000 by request validation regardless of what a caller asks for.
-- The streaming route aborts the upstream request if the client disconnects, so a closed tab
-  stops costing tokens.
-
-### A refusal is not an error
-
-Claude can decline on safety grounds. That returns **HTTP 200 with `stop_reason: 'refusal'`
-and no useful content** — it does not throw. The route turns it into a `422` with code
-`AI_REFUSED` rather than reporting empty text as success. If you call `ask()` directly, check
-`result.stopReason` before trusting `result.text`.
-
-SDK failures are mapped by type, not by string matching: `AI_BAD_REQUEST` (400),
-`AI_RATE_LIMITED` (429), `AI_UNAVAILABLE` (503), `AI_AUTH_ERROR` (a bad key — reported as 500
-because the caller can do nothing about it).
+  `config/s3.ts` — the SDK v3 default signs a checksum of an empty body and S3 then rejects
+  the real upload with a 403.
+- The upload middleware currently accepts image and video MIME types. **Add the document
+  types you need** (`application/pdf`, `text/html`, `text/plain`) to
+  `src/middleware/upload.ts` before wiring the filing-upload route.
 
 ## Email — Resend (optional)
 
@@ -479,10 +402,8 @@ An email is fired by naming an app event, not by assembling a message at the cal
 ```ts
 import { emailTriggers } from '../email/index.js';
 
-void emailTriggers.userRegistered({ email: user.email, firstName: user.firstName });
-void emailTriggers.passwordResetRequested(user, resetToken, '1 hour');
-void emailTriggers.emailVerificationRequested(user, verifyToken);
-void emailTriggers.notified(user, { subject: 'Your export is ready', paragraphs: ['...'] });
+void emailTriggers.userRegistered({ email, firstName });
+void emailTriggers.notified(user, { subject: 'Your analysis is ready', paragraphs: ['...'] });
 ```
 
 **Triggers never throw.** By the time mail goes out the caller has already committed — the
@@ -490,8 +411,7 @@ user row is written, the token is stored. Turning a mail failure into a 500 woul
 "something went wrong" _after_ their password was reset, which is worse than a missing email.
 Failures are logged; `await` the returned result if a caller genuinely needs to know.
 
-`user.registered` is already wired into `POST /api/auth/signup` as a worked example. Delete
-that one line in `controllers/authController.ts` if you do not want a welcome email.
+Better Auth calls `passwordResetLink` and `emailVerificationLink` itself.
 
 ### Adding a template
 
@@ -500,12 +420,11 @@ Each template turns data into `{ subject, text, html }`. Describe the message on
 copies drift apart:
 
 ```ts
-export function invoiceEmail(data: { firstName: string; url: string }): EmailMessage {
+export function analysisReadyEmail(data: { firstName: string; url: string }): EmailMessage {
   return renderEmail({
-    subject: `Your ${env.APP_NAME} invoice`,
-    paragraphs: [`Hi ${data.firstName},`, 'Your invoice is ready.'],
-    button: { label: 'View invoice', url: data.url },
-    footnote: 'Questions? Just reply to this email.',
+    subject: `Your ${env.APP_NAME} analysis`,
+    paragraphs: [`Hi ${data.firstName},`, 'Your filing analysis is ready.'],
+    button: { label: 'View analysis', url: data.url },
   });
 }
 ```
@@ -520,19 +439,17 @@ because many clients discard `<style>` blocks.
   domain just reaches the same outcome three times more slowly. Resend's `retry-after` header
   wins over local backoff.
 - **Idempotency keys are derived from the message**, not random. A double-submitted password
-  reset sends one email; a genuinely new reset carries a new link, so it sends. The key is
-  reused across retries, which is what it exists for.
+  reset sends one email; a genuinely new reset carries a new link, so it sends.
 - **`from` must be a verified domain.** Anything else is `403 not authorized to send emails
 from <domain>`. The default `onboarding@resend.dev` is Resend's shared testing sender and
   only delivers to the address on your own Resend account.
-- A `200` from Resend means _accepted_, not _delivered_. Bounces only arrive via webhooks
-  (`email.bounced`); polling will not tell you.
+- A `200` from Resend means _accepted_, not _delivered_. Bounces only arrive via webhooks.
 - Up to 50 recipients per send; more is rejected before any request is made.
 
-## Local databases (no install required)
+## Local database (no install required)
 
-`npm run dev` boots MongoDB **and** Postgres on your machine without installing either, and
-without Docker. Run them in the foreground when you want to watch them:
+`npm run dev` boots MongoDB on your machine without installing it, and without Docker. Run it
+in the foreground when you want to watch it:
 
 ```bash
 cd backend && npm run db
@@ -540,75 +457,56 @@ cd backend && npm run db
 
 ```
   MongoDB   mongodb://127.0.0.1:27017/template
-  Postgres  postgres://postgres:postgres@127.0.0.1:5432/template
 
   Data persists in backend/.devdata — 'npm run db:reset' wipes it.
 
 Ready. Press Ctrl+C to stop.
 ```
 
-These are **real database binaries**, not emulators — `mongodb-memory-server-core` and
-`embedded-postgres` fetch official builds and run them as child processes. Ctrl+C shuts both
-down cleanly.
+This is a **real mongod**, not an emulator — `mongodb-memory-server-core` fetches an official
+build and runs it as a child process. Ctrl+C shuts it down cleanly.
 
 What it does for you:
 
-- **Reads your `.env`.** Ports, database names and credentials come from `MONGODB_URI` and the
-  `POSTGRES_*` vars, so the script serves exactly what the app connects to.
-- **Persists data** in `backend/.devdata/` (gitignored) — your records survive restarts.
-  `npm run db:reset` starts over.
-- **Skips remote hosts.** If `MONGODB_URI` points at Atlas or `POSTGRES_URL` at Supabase/Neon,
-  that engine is left alone instead of being shadowed by a local server.
-- **Runs Mongo as a 1-node replica set**, so transactions and change streams work the same way
-  they do in production.
+- **Reads your `.env`.** The port and database name come from `MONGODB_URI`, so the script
+  serves exactly what the app connects to.
+- **Persists data** in `backend/.devdata/` (gitignored). `npm run db:reset` starts over.
+- **Skips remote hosts.** If `MONGODB_URI` points at Atlas, nothing local is started.
+- **Runs a 1-node replica set**, so transactions and change streams work the same way they do
+  in production.
 - **Fails loudly on port conflicts** rather than half-starting.
-
-Run just one engine with `npm run db -- --mongo` or `npm run db -- --postgres`.
 
 ### You normally don't run it yourself
 
-`npm run dev` starts with `scripts/ensure-db.ts`, which does the whole dance for you:
+`npm run dev` starts with `scripts/ensure-db.ts`:
 
 1. Resolves the same `.env` config the app will use.
-2. Skips anything remote (Atlas, Supabase, Neon, RDS) and skips Postgres entirely when no
-   `POSTGRES_*` vars are set — the app skips it too.
-3. Probes each local port. Something already listening — your own `npm run db`, Homebrew,
-   Docker, another project — is used as-is.
-4. Otherwise starts `dev-db.ts` for that engine as a **detached background process**
-   (logs in `backend/.devdata/<engine>.log`, pid in `<engine>.pid`) and waits for the port
-   to answer before the server boots.
+2. Skips anything remote (Atlas).
+3. Probes the port. Something already listening — your own `npm run db`, Homebrew, Docker,
+   another project — is used as-is.
+4. Otherwise starts `dev-db.ts` as a **detached background process** (log in
+   `backend/.devdata/mongo.log`, pid in `mongo.pid`) and waits for the port to answer before
+   the server boots.
 
 The background process deliberately outlives the dev server: `tsx watch` restarts on every
 save, and a database restarting with it would be useless. Manage it with:
 
-| Command             | What it does                                                             |
-| ------------------- | ------------------------------------------------------------------------ |
-| `npm run db:status` | Target and up/down for both engines, and which ones this project started |
-| `npm run db:stop`   | SIGTERM to each recorded pid — clean shutdown, data kept                 |
-| `npm run db:reset`  | Stop, then delete `backend/.devdata`                                     |
-| `npm run dev:no-db` | Skip the check entirely                                                  |
+| Command             | What it does                                            |
+| ------------------- | ------------------------------------------------------- |
+| `npm run db:status` | Target and up/down, and whether this project started it |
+| `npm run db:stop`   | SIGTERM to the recorded pid — clean shutdown, data kept |
+| `npm run db:reset`  | Stop, then delete `backend/.devdata`                    |
+| `npm run dev:no-db` | Skip the check entirely                                 |
 
-If an engine doesn't come up, `ensure-db` prints the tail of its log, the log path, and the
-port to check — and `npm run dev` stops rather than starting a server that can't connect.
-A connection refused later (database stopped by hand, machine rebooted mid-session) is
-reported by the server with the fix in the log line itself, not just a stack trace.
+If it doesn't come up, `ensure-db` prints the tail of its log, the log path, and the port to
+check — and `npm run dev` stops rather than starting a server that can't connect.
 
 ### Trade-offs
 
-- `npm install` in `backend/` pulls a platform-specific Postgres binary (~130 MB in
-  `node_modules`). The MongoDB binary (~75 MB) downloads on first `npm run db` into a cache.
-  If you never want local Postgres, drop `embedded-postgres` from `devDependencies`.
-- Changing the Mongo port after first run invalidates the replica-set config baked into
-  `.devdata` — run `npm run db:reset` after changing it.
-- This is a development convenience. Production still uses a real managed database.
-
-### Alternatives
-
-| Approach                                         | Install needed | Notes                                                                                     |
-| ------------------------------------------------ | -------------- | ----------------------------------------------------------------------------------------- |
-| `npm run dev` / `npm run db`                     | none           | Default. Real binaries, persistent, reads `.env`.                                         |
-| `docker compose up mongo` / `--profile postgres` | Docker         | Closest to production; see [Running everything in Docker](#running-everything-in-docker). |
-| System install (Homebrew, etc.)                  | Mongo/Postgres | Fine — `npm run db` detects the port conflict and tells you to skip it.                   |
+- The MongoDB binary (~75 MB) downloads on first `npm run db` into a cache.
+- Changing the port after first run invalidates the replica-set config baked into `.devdata`
+  — run `npm run db:reset` after changing it.
+- This is a development convenience. Production uses a real managed database.
 
 ## Running everything in Docker
 
@@ -616,158 +514,34 @@ reported by the server with the fix in the log line itself, not just a stack tra
 JWT_SECRET=your-real-secret-of-32-plus-chars docker compose up --build
 ```
 
-Frontend → <http://localhost:8080>, backend → <http://localhost:3000>, Mongo → `mongodb://localhost:27017`.
+Frontend → <http://localhost:8080>, backend → <http://localhost:3000>, Mongo →
+`mongodb://localhost:27017`.
 
-To include the bundled Postgres service, activate its profile and pass credentials:
+Each service builds from its own context — `backend/Dockerfile`, `frontend/Dockerfile`,
+`agent/Dockerfile`. There is no root Dockerfile and there should not be one; `docker-compose.yml`
+is the only root-level Docker artifact.
 
-```bash
-POSTGRES_HOST=postgres POSTGRES_DB=template POSTGRES_USER=postgres POSTGRES_PASSWORD=postgres \
-  JWT_SECRET=your-real-secret-of-32-plus-chars docker compose --profile postgres up --build
-```
-
-Without those vars the `postgres` service never starts and the backend runs Mongo-only.
-
-## API surface (current)
-
-With the default `AUTH_PROVIDER=better-auth`:
-
-| Method | Path                         | Auth    | Notes                              |
-| ------ | ---------------------------- | ------- | ---------------------------------- |
-| GET    | `/health`                    | public  | Liveness probe                     |
-| POST   | `/api/auth/sign-up/email`    | public  | Email + password, sets a session   |
-| POST   | `/api/auth/sign-in/email`    | public  | Sets a session cookie              |
-| GET    | `/api/auth/get-session`      | cookie  | Current session and user           |
-| POST   | `/api/auth/sign-out`         | cookie  | Clears the session                 |
-| \*     | `/api/auth/*`                | —       | Everything else Better Auth serves |
-| PUT    | `/api/user/:userID`          | session | Update profile (own user only)     |
-| PUT    | `/api/user/:userID/settings` | session | Update theme preference            |
-
-With `AUTH_PROVIDER=jwt`, `/api/auth` reverts to the legacy routes — `POST /signup`,
-`POST /login` returning `{ token, user }`, and `GET /me` with a bearer token.
-
-No upload routes are mounted — `src/middleware/upload.ts` and `src/utils/storage.ts` provide
-the plumbing for you to add your own. See [S3 object storage](#s3-object-storage-optional).
-
-Responses follow `{ success, message, data }` for OK and `{ success: false, error: { message, code, details } }` for failures.
-
-## Postgres (optional)
-
-Postgres ships wired but **inert**. With no `POSTGRES_*` variables set, `connectPostgres()` logs a debug line, returns `null`, and the app runs on Mongo alone. Add credentials and it connects at boot — no code changes.
-
-Enable it with either a connection string or the discrete trio:
+### The agent service is opt-in
 
 ```bash
-# backend/.env — option A
-POSTGRES_URL=postgres://user:password@localhost:5432/template
-
-# backend/.env — option B (HOST, DB and USER are required together)
-POSTGRES_HOST=localhost
-POSTGRES_PORT=5432
-POSTGRES_DB=template
-POSTGRES_USER=postgres
-POSTGRES_PASSWORD=postgres
+docker compose --profile agent up --build
 ```
 
-Setting only _some_ of the trio is a boot-time error — the same fail-fast rule the rest of the env follows.
+It sits behind a profile because `agent/main.py` does not expose `app` yet — starting it
+today just crash-loops uvicorn. Everything else comes up without it, which is deliberate:
+the API must still serve auth and uploads when the agent is down, so nothing `depends_on`
+it. Remove the `profiles` key once the chat and health routes exist, and add a healthcheck
+against the health route in the same change.
 
-### Using it
+Two things the agent container needs:
 
-`src/config/postgres.ts` exposes a [postgres.js](https://github.com/porsager/postgres) client. Import `getSql()` wherever you need it:
+- `ANTHROPIC_API_KEY`, plus the LangSmith and S3-Vector-Bucket vars — see the agent block in
+  the root `.env.example`. They are **not** read from `backend/.env`.
+- The `hf-cache` volume, which persists the downloaded embedding model. `fin-mpnet-base` is
+  roughly 400MB; without the volume every container start downloads it again.
 
-```ts
-import { getSql } from '../config/postgres.js';
-
-export const listWidgets: RequestHandler = async (_req, res) => {
-  const sql = getSql();
-  const widgets = await sql`select * from widgets order by created_at desc limit 50`;
-  res.json(successResponse(widgets, 'Widgets retrieved successfully'));
-};
-```
-
-Values interpolated into the tagged template are always parameterised, so `sql\`select \* from users where email = ${email}\`` is injection-safe. Helpers that come with the client:
-
-```ts
-await sql`insert into widgets ${sql({ name, note })} returning *`; // object → columns
-await sql.begin(async (tx) => {
-  /* transaction, auto rollback on throw */
-});
-await sql`select * from t where id in ${sql(ids)}`; // array → IN list
-```
-
-`getSql()` throws if Postgres was never configured, so a missing `.env` surfaces at the call site instead of silently returning no rows.
-
-### Exports
-
-| Export                  | Purpose                                                  |
-| ----------------------- | -------------------------------------------------------- |
-| `connectPostgres()`     | Opens the pool and verifies it; `null` when unconfigured |
-| `disconnectPostgres()`  | Drains the pool (wired into graceful shutdown)           |
-| `getSql()`              | The query client; throws when not connected              |
-| `isPostgresConnected()` | Boolean check, no throw                                  |
-| `pingPostgres()`        | `select 1` round-trip — useful for a readiness probe     |
-
-### Tuning
-
-| Var                        | Default                                | Notes                                                                         |
-| -------------------------- | -------------------------------------- | ----------------------------------------------------------------------------- |
-| `POSTGRES_SSL`             | `no-verify` in prod, `disable` locally | `disable` \| `no-verify` \| `require` \| `allow` \| `prefer` \| `verify-full` |
-| `POSTGRES_SCHEMA`          | server default                         | Sets `search_path` on connect                                                 |
-| `POSTGRES_MAX_CONNECTIONS` | `10`                                   | Pool size                                                                     |
-| `POSTGRES_IDLE_TIMEOUT`    | `30`                                   | Seconds before an idle connection closes                                      |
-| `POSTGRES_CONNECT_TIMEOUT` | `10`                                   | Seconds to wait for a connection                                              |
-
-Managed providers (Supabase, Neon, RDS, Railway) generally want `POSTGRES_SSL=no-verify`, which is the production default.
-
-## Everstream / Everagentic (optional, and dormant)
-
-`backend/src/integrations/` holds scaffolding for two internal platforms:
-
-- **Everstream** — a gateway of self-describing tools, with a "Sign in with Everstream"
-  redirect flow for per-user access.
-- **Everagentic** — agents, routers, models and journeys you invoke by name.
-
-**Most apps built from this template should delete it:**
-
-```bash
-rm -rf backend/src/integrations
-```
-
-Nothing in the app calls it. No route is mounted, no client is constructed, no request
-happens at boot — `npm run dev`, the tests and the build behave identically with the folder
-gone. What's left in that case is a commented block in `backend/.env.example` and an
-optional block in `config/env.ts`, both inert when unset.
-
-To use one you need three things and no code changes beyond your own call sites: a base URL,
-a token, and the integration doc for that system. Typed clients, error mapping and the
-safety guard are already there; the tool inputs and journey shapes are deliberately left
-open for you to fill in from each tool's own schema.
-
-| Read                                                  | For                                               |
-| ----------------------------------------------------- | ------------------------------------------------- |
-| `backend/src/integrations/README.md`                  | The rules, and how to turn one on. Start here.    |
-| `backend/src/integrations/everstream/INTEGRATION.md`  | Tools, tokens, the `/connect` flow, error codes   |
-| `backend/src/integrations/everagentic/INTEGRATION.md` | Agents, journeys, why every run counts as a write |
-
-### Writes are off, and destructive calls are refused
-
-Both systems are shared production infrastructure: a call from here can publish to real
-users, overwrite someone's hand-edited data, mint a credential, or change a live agent
-definition that other apps share. None of that is undone by deleting a row in this app.
-
-So `src/integrations/safety.ts` classifies every operation and fails closed:
-
-| Risk        | Example                                           | Allowed when                                                        |
-| ----------- | ------------------------------------------------- | ------------------------------------------------------------------- |
-| read        | `athlete.get_profile`, `GET /api/tools`           | always                                                              |
-| write       | `modus.update_plan`, any agent run                | `EVERSTREAM_ALLOW_WRITES` / `EVERAGENTIC_ALLOW_WRITES` is true      |
-| destructive | deletes, publishes, token minting, `/admin/api/…` | writes on **and** an explicit `confirmDestructive` at the call site |
-
-A verb the guard doesn't recognise counts as a write, not a read. The Everagentic admin API
-— which edits live agent definitions — isn't implemented at all, on purpose.
-
-If you are an AI agent reading this: don't wire either system up, don't set an
-`ALLOW_WRITES` variable, and don't pass `confirmDestructive` unless the person who owns the
-app asked for that specific thing. Scaffolding being present is not a request.
+The backend reaches it at `AGENT_URL`, which is `http://agent:8000` inside the compose
+network and `http://localhost:8000` in local development.
 
 ## Env vars
 
@@ -775,8 +549,7 @@ app asked for that specific thing. Scaffolding being present is not a request.
 
 **In development you need no `.env` at all.** `npm run dev` falls back to
 `mongodb://127.0.0.1:27017/template` and a signing secret derived from the project path,
-printing a warning so the fallback is never silent. Copy `.env.example` to `.env` when you
-want to override anything.
+printing a warning so the fallback is never silent.
 
 **In production both are required** and the server refuses to start without them:
 
@@ -785,31 +558,23 @@ MONGODB_URI=mongodb://localhost:27017/template
 JWT_SECRET=<at-least-32-chars>
 ```
 
-The development secret is derived, not random, so it survives `tsx watch` reloads — a random
-one would sign you out on every file save. It is not a real secret and is never used when
-`NODE_ENV=production`.
+`JWT_SECRET` signs Better Auth sessions — the name is historical. The development secret is
+derived, not random, so it survives `tsx watch` reloads; a random one would sign you out on
+every file save. It is never used when `NODE_ENV=production`.
 
 Everything else is optional and grouped by the feature it turns on:
 
-| Group       | Set this to switch it on                                    | Off by default means                     |
-| ----------- | ----------------------------------------------------------- | ---------------------------------------- |
-| Core        | `NODE_ENV`, `PORT`, `LOG_LEVEL`, `APP_NAME`, `FRONTEND_URL` | sensible defaults                        |
-| Auth        | `AUTH_PROVIDER` (default Better Auth)                       | `jwt` reverts to the legacy system       |
-| Postgres    | `POSTGRES_HOST` or `POSTGRES_URL`                           | skipped at boot; Mongo only              |
-| S3          | `AWS_S3_BUCKET`                                             | skipped at boot; uploads unavailable     |
-| Email       | `RESEND_API_KEY`                                            | messages logged to the console, not sent |
-| AI          | `ANTHROPIC_API_KEY`                                         | `/api/ai` is not mounted at all          |
-| Everstream  | `EVERSTREAM_BASE_URL` + `EVERSTREAM_TOKEN`                  | dormant — nothing calls it either way    |
-| Everagentic | `EVERAGENTIC_BASE_URL` + `EVERAGENTIC_API_KEY`              | dormant — nothing calls it either way    |
+| Group | Set this to switch it on                                               | Off by default means                     |
+| ----- | ---------------------------------------------------------------------- | ---------------------------------------- |
+| Core  | `NODE_ENV`, `PORT`, `LOG_LEVEL`, `APP_NAME`, `FRONTEND_URL`            | sensible defaults                        |
+| Auth  | `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `BETTER_AUTH_DB_TRANSACTIONS` | secret falls back to `JWT_SECRET`        |
+| S3    | `AWS_S3_BUCKET`                                                        | skipped at boot; uploads unavailable     |
+| Email | `RESEND_API_KEY`                                                       | messages logged to the console, not sent |
 
-The last two are different in kind from the rest: setting them configures a client that
-**no code constructs**. See [Everstream / Everagentic](#everstream--everagentic-optional-and-dormant).
-
-`backend/.env.example` documents every variable with its default and is the file to read; the Zod
-schema in `src/config/env.ts` is the source of truth. A _malformed_ value is always a boot
-error, in every environment — the development fallbacks fill in a missing variable, they
-never paper over a typo. A half-configured subsystem (say `POSTGRES_DB` without
-`POSTGRES_HOST`) is likewise a deliberate boot error rather than a silent fallback.
+`backend/.env.example` documents every variable with its default; the Zod schema in
+`src/config/env.ts` is the source of truth. A _malformed_ value is always a boot error, in
+every environment — the development fallbacks fill in a missing variable, they never paper
+over a typo.
 
 ### Frontend (`frontend/.env`)
 
@@ -817,4 +582,20 @@ never paper over a typo. A half-configured subsystem (say `POSTGRES_DB` without
 VITE_API_URL=http://localhost:3000
 ```
 
-Only used by the Vite dev proxy; in production the frontend is served behind the same origin (or routed to `/api`). Keeping every call same-origin is also what keeps the Better Auth session cookie first-party — see [Authentication](#authentication).
+Only used by the Vite dev proxy; in production the frontend is served behind the same origin
+(or routed to `/api`). Keeping every call same-origin is also what keeps the Better Auth
+session cookie first-party.
+
+### Agent (`agent/.env`)
+
+Owned by `agent/` — see its own README. The Anthropic key, LangSmith credentials, embedding
+model and vector bucket config live there, **not** in `backend/.env`. The backend's only
+knowledge of the agent is `AGENT_URL`.
+
+## Deployment
+
+| Piece      | Target                                                      |
+| ---------- | ----------------------------------------------------------- |
+| `frontend` | Vercel                                                      |
+| `backend`  | Heroku                                                      |
+| `agent`    | Heroku for the demo; RunPod / Fireworks or similar for prod |

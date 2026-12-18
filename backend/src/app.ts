@@ -9,10 +9,11 @@ import { toNodeHandler } from 'better-auth/node';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { globalErrorHandler, notFoundHandler } from './middleware/errorHandler.js';
-import { getAuth, isBetterAuth } from './auth/index.js';
-import { isAiEnabled } from './config/env.js';
-import aiRoutes from './routes/ai.js';
-import legacyAuthRoutes from './routes/auth.js';
+import { getAuth } from './auth/index.js';
+import chatRoutes from './routes/chat.js';
+import conversationRoutes from './routes/conversations.js';
+import corpusRoutes from './routes/corpus.js';
+import documentRoutes from './routes/documents.js';
 import userRoutes from './routes/user.js';
 
 export function createApp(): Express {
@@ -37,11 +38,9 @@ export function createApp(): Express {
   // Better Auth owns /api/auth and MUST be mounted before express.json(): it reads the raw
   // request stream, and a body parser that has already consumed it produces empty payloads.
   // The `*splat` named wildcard is Express 5 syntax; Express 4 spells it `/api/auth/*`.
-  if (isBetterAuth) {
-    app.all('/api/auth/*splat', (req, res, next) => {
-      void toNodeHandler(getAuth())(req, res).catch(next);
-    });
-  }
+  app.all('/api/auth/*splat', (req, res, next) => {
+    void toNodeHandler(getAuth())(req, res).catch(next);
+  });
 
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
@@ -64,14 +63,13 @@ export function createApp(): Express {
     res.redirect(env.FRONTEND_URL);
   });
 
-  // Legacy JWT routes only exist when Better Auth is switched off.
-  if (!isBetterAuth) app.use('/api/auth', legacyAuthRoutes);
-
   app.use('/api/user', userRoutes);
-
-  // Only exists when an Anthropic key is configured — otherwise /api/ai 404s like any
-  // other unknown route, and the AI code is never reached.
-  if (isAiEnabled) app.use('/api/ai', aiRoutes);
+  app.use('/api/chat', chatRoutes);
+  app.use('/api/conversations', conversationRoutes);
+  app.use('/api/documents', documentRoutes);
+  // Public: /overview shows the size of the corpus to someone with no account. Counts
+  // and tickers only — no filing content and nothing owner-scoped.
+  app.use('/api/corpus', corpusRoutes);
 
   app.use(notFoundHandler);
   app.use(globalErrorHandler);

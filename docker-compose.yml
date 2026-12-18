@@ -12,25 +12,6 @@ services:
       timeout: 5s
       retries: 5
 
-  # Opt-in: `docker compose --profile postgres up`
-  postgres:
-    image: postgres:17-alpine
-    profiles: [postgres]
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-template}
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-    ports:
-      - '5432:5432'
-    volumes:
-      - postgres-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-template}']
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   backend:
     build:
       context: ./backend
@@ -38,25 +19,13 @@ services:
     depends_on:
       mongo:
         condition: service_healthy
-      postgres:
-        condition: service_healthy
-        required: false
     environment:
       NODE_ENV: production
       PORT: 3000
       MONGODB_URI: mongodb://mongo:27017/template
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
-      JWT_EXPIRE: 7d
       FRONTEND_URL: http://localhost:8080
       LOG_LEVEL: info
-      # Empty by default → Postgres stays off. Set these to turn it on.
-      POSTGRES_URL: ${POSTGRES_URL:-}
-      POSTGRES_HOST: ${POSTGRES_HOST:-}
-      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
-      POSTGRES_DB: ${POSTGRES_DB:-}
-      POSTGRES_USER: ${POSTGRES_USER:-}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
-      POSTGRES_SSL: ${POSTGRES_SSL:-disable}
       # Empty by default → S3 stays off. Set AWS_S3_BUCKET to turn it on.
       AWS_S3_BUCKET: ${AWS_S3_BUCKET:-}
       AWS_REGION: ${AWS_REGION:-us-east-1}
@@ -77,21 +46,59 @@ services:
       EMAIL_TIMEOUT_MS: ${EMAIL_TIMEOUT_MS:-10000}
       EMAIL_MAX_ATTEMPTS: ${EMAIL_MAX_ATTEMPTS:-3}
       APP_NAME: ${APP_NAME:-Template}
-      # Empty by default → the /api/ai routes are not mounted.
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5}
-      ANTHROPIC_MAX_TOKENS: ${ANTHROPIC_MAX_TOKENS:-16000}
-      ANTHROPIC_EFFORT: ${ANTHROPIC_EFFORT:-high}
-      ANTHROPIC_SYSTEM_PROMPT: ${ANTHROPIC_SYSTEM_PROMPT:-}
-      ANTHROPIC_REFUSAL_FALLBACK: ${ANTHROPIC_REFUSAL_FALLBACK:-true}
-      AI_RATE_LIMIT_PER_HOUR: ${AI_RATE_LIMIT_PER_HOUR:-60}
-      AUTH_PROVIDER: ${AUTH_PROVIDER:-better-auth}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-}
       # The bundled mongo service is a standalone, which cannot do transactions.
       BETTER_AUTH_DB_TRANSACTIONS: ${BETTER_AUTH_DB_TRANSACTIONS:-false}
+      # Where the Python agent answers. Inside the compose network that is the service
+      # name; the backend proxies chat and analysis requests there. No depends_on, on
+      # purpose — the API must still serve auth and uploads when the agent is down.
+      AGENT_URL: ${AGENT_URL:-http://agent:8000}
+      AGENT_SHARED_SECRET: ${AGENT_SHARED_SECRET:-}
+      AGENT_TIMEOUT_MS: ${AGENT_TIMEOUT_MS:-120000}
     ports:
       - '3000:3000'
+
+  # Opt-in: `docker compose --profile agent up`
+  #
+  # Kept behind a profile because agent/main.py does not expose `app` yet — starting it
+  # today just crash-loops uvicorn. Drop the `profiles` key once the chat and health
+  # routes exist, and add a healthcheck against the health route at the same time.
+  agent:
+    build:
+      context: ./agent
+    profiles: [agent]
+    restart: unless-stopped
+    environment:
+      # Not `:?` — compose interpolates the whole file before it filters by profile, so a
+      # required var here would break a plain `docker compose up`. The agent validates it.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Must match the backend's value exactly, or every call 401s.
+      AGENT_SHARED_SECRET: ${AGENT_SHARED_SECRET:-}
+      # LangSmith tracing. Off unless LANGSMITH_TRACING is true.
+      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-}
+      # S3 Vector Bucket — the embedding store. Separate from AWS_S3_BUCKET below.
+      S3_VECTOR_BUCKET: ${S3_VECTOR_BUCKET:-}
+      # The document bucket: the originals, keyed documents/<slug>. The agent writes it
+      # on every ingest and the backend reads it for the viewer, so both services must
+      # name the same bucket.
+      AWS_S3_BUCKET: ${AWS_S3_BUCKET:-}
+      S3_VECTOR_INDEX: ${S3_VECTOR_INDEX:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-mukaj/fin-mpnet-base}
+      # Optional: the model is public. A token only lifts the anonymous rate limit,
+      # which matters when several containers pull it at the same time.
+      HF_TOKEN: ${HF_TOKEN:-}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+    volumes:
+      # Persist the downloaded embedding model (~400MB) across container restarts.
+      - hf-cache:/app/.cache/huggingface
+    ports:
+      - '8000:8000'
 
   frontend:
     build:
@@ -106,4 +113,4 @@ services:
 
 volumes:
   mongo-data:
-  postgres-data:
+  hf-cache:
