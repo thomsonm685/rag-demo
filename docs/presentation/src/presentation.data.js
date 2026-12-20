@@ -10,7 +10,7 @@
  */
 
 export const presentation = {
-  title: 'Filings',
+  title: 'Haystack',
   subtitle: 'An agentic research system for public SEC records',
   author: 'Michael Thomson',
   date: 'December 2026',
@@ -42,7 +42,7 @@ export const presentation = {
       type: 'agenda',
       eyebrow: 'What we are talking about',
       title: 'A new agentic tool system for X Corp',
-      body: 'Software to research and assess public SEC records.',
+      body: 'Haystack — software to research and assess public SEC records.',
       bullets: [
         'The problem, and the solution — at a high level',
         'A light technical overview',
@@ -79,7 +79,7 @@ export const presentation = {
       section: 'The case',
       type: 'split',
       eyebrow: 'Our solution, and why',
-      title: 'One place to read everything, and something that reads it with you',
+      title: 'Haystack: one place to read everything, and something that reads it with you',
       columns: [
         {
           title: 'What we built',

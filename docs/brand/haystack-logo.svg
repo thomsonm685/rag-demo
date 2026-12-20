@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 196 40" fill="none" role="img" aria-label="Haystack">
+  <!-- Standalone lock-up. The word is live text, so it needs Oxanium to be available;
+       without it the fallback is a heavy system sans, still thick and still leaning.
+       For print or anywhere the font cannot be guaranteed, convert the text to outlines. -->
+  <g transform="translate(2 4)" stroke="currentColor" stroke-width="2.3" stroke-linecap="round">
+    <g transform="skewX(-8)">
+      <path d="M16 28.5V9"/>
+      <path d="M16 25.5 10.8 21.2M16 25.5 21.2 21.2"/>
+      <path d="M16 20.2 10.8 15.9M16 20.2 21.2 15.9"/>
+      <path d="M16 14.9 10.8 10.6M16 14.9 21.2 10.6"/>
+      <path d="M16 9.6 11.6 6M16 9.6 20.4 6" stroke="#4b94d6"/>
+    </g>
+  </g>
+  <text x="42" y="29.5" transform="skewX(-9) translate(4 0)"
+        font-family="Oxanium, 'Space Grotesk', system-ui, sans-serif"
+        font-size="28" font-weight="800" letter-spacing="-0.4"
+        fill="currentColor">haystack</text>
+</svg>

@@ -1,4 +1,5 @@
 import { Link, NavLink } from 'react-router-dom';
+import { Logo } from '@/components/Logo.tsx';
 import { ThemeToggle } from '@/components/ThemeToggle.tsx';
 import { useTheme } from '@/lib/theme.ts';
 import { cn } from '@/lib/utils.ts';
@@ -16,8 +17,8 @@ export function PublicNav() {
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-background/85 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center gap-6 px-6 py-3">
-        <Link to="/overview" className="font-display text-base font-semibold">
-          Filings
+        <Link to="/overview">
+          <Logo className="text-base" />
         </Link>
 
         <nav className="hidden items-center gap-5 sm:flex">

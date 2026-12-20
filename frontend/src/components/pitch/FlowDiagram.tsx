@@ -1,5 +1,5 @@
 const STAGES: [string, string][] = [
-  ['Filings', 'loaded once'],
+  ['Haystack', 'loaded once'],
   ['Passages', 'tagged with company, form, date'],
   ['Your question', 'in plain English'],
   ['Answer + sources', 'numbered to the filing'],

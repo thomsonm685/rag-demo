@@ -46,7 +46,7 @@ export function ReportPage() {
     if (!answer) return;
     // The filename the browser proposes comes from the title, so this is also what the
     // saved PDF ends up called.
-    document.title = (question?.content ?? 'Filings report').slice(0, 70);
+    document.title = (question?.content ?? 'Haystack report').slice(0, 70);
   }, [answer, question]);
 
   if (error) return <p className="p-10 text-sm">{error}</p>;
@@ -74,7 +74,7 @@ export function ReportPage() {
       </div>
 
       <header className="report-head mb-8 border-b border-border pb-4">
-        <p className="label">Filings · research with receipts</p>
+        <p className="label">Haystack · research with receipts</p>
         <p className="label">
           {new Date().toLocaleDateString(undefined, {
             year: 'numeric',

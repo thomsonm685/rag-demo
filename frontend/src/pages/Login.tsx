@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { signIn, useSession } from '@/lib/auth-client.ts';
 import { ThemeToggle } from '@/components/ThemeToggle.tsx';
+import { Logo } from '@/components/Logo.tsx';
 import { useTheme } from '@/lib/theme.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
@@ -51,7 +52,7 @@ export function LoginPage() {
 
       <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-16">
         <div className="space-y-3">
-          <h1>Filings</h1>
+          <Logo className="text-4xl" />
           <p className="text-muted-foreground">
             Research the record, with the record attached. Every answer cites the 10-K or 10-Q it
             came from.

@@ -170,7 +170,7 @@ export function AppLayout() {
               Object.entries(TITLES).find(([path]) =>
                 location.pathname.startsWith(`${path}/`),
               )?.[1] ??
-              (onChat ? 'Chat' : 'Filings')}
+              (onChat ? 'Chat' : 'Haystack')}
           </span>
 
           <nav className="flex items-center gap-4 md:hidden">

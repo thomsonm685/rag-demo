@@ -1,0 +1,13 @@
+flowchart TD
+    front["<b>1 · What you use</b><br/>Ask in plain English.<br/>Every claim links to<br/>the filing it came from.<br/>&nbsp;<br/><i>React · chat · reports</i>"]
+
+    back["<b>2 · The middle</b><br/>Knows who you are,<br/>keeps your conversations,<br/>stores your reports.<br/>&nbsp;<br/><i>Node · Express · MongoDB</i>"]
+
+    brain["<b>3 · The researcher</b><br/>Works out what to look for,<br/>searches the filings,<br/>writes the answer.<br/>&nbsp;<br/><i>LangChain · OpenAI</i><br/><i>S3 Vectors</i>"]
+
+    brain -- "the answer, and its sources" --> front
+    front -- "your question" --> back
+    back -- "go and find out" --> brain
+
+    classDef layer fill:#eef2fb,stroke:#28527a,color:#13293f
+    class front,back,brain layer

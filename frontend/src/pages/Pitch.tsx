@@ -190,7 +190,7 @@ export function PitchPage() {
   const [corpus, setCorpus] = useState<Corpus | null>(null);
 
   useEffect(() => {
-    document.title = 'Filings — the project';
+    document.title = 'Haystack — the project';
     void getCorpus()
       .then(setCorpus)
       .catch(() => undefined);

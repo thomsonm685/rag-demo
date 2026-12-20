@@ -61,7 +61,7 @@ export function OverviewPage() {
   const [corpus, setCorpus] = useState<Corpus | null>(null);
 
   useEffect(() => {
-    document.title = 'Filings — research with receipts';
+    document.title = 'Haystack — research with receipts';
     // Read live so the figures follow the corpus. A failure leaves them blank rather
     // than showing a stale number that was true when the page was written.
     void getCorpus()
@@ -132,7 +132,7 @@ export function OverviewPage() {
                   <tr className="label">
                     <th className="py-3 pr-8 font-semibold">&nbsp;</th>
                     <th className="py-3 pr-8 font-semibold">Reading by hand</th>
-                    <th className="py-3 font-semibold text-primary">With Filings</th>
+                    <th className="py-3 font-semibold text-primary">With Haystack</th>
                   </tr>
                 </thead>
                 <tbody>

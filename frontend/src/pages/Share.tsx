@@ -4,6 +4,7 @@ import { ApiError, checkShare, ownPasscodeFor, unlockShare } from '@/lib/api.ts'
 import { ReportFrame } from '@/components/ReportFrame.tsx';
 import { Sealed } from '@/components/Sealed.tsx';
 import { ThemeToggle } from '@/components/ThemeToggle.tsx';
+import { Logo } from '@/components/Logo.tsx';
 import { useTheme } from '@/lib/theme.ts';
 
 /**
@@ -126,7 +127,7 @@ export function SharePage() {
       <div className="min-h-screen">
         <header className="sticky top-0 z-10 border-b border-border bg-bg/90 backdrop-blur">
           <div className="mx-auto flex max-w-5xl flex-wrap items-baseline gap-x-4 gap-y-1 px-6 py-3">
-            <span className="font-display text-sm font-semibold">Filings</span>
+            <Logo className="text-sm" />
             <span className="label">Shared report</span>
             <span className="label ml-auto">
               {new Date(report.createdAt).toLocaleDateString(undefined, {
@@ -154,7 +155,7 @@ export function SharePage() {
   return (
     <div className="grid min-h-screen place-items-center px-6">
       <div className="w-full max-w-sm">
-        <p className="label">Filings</p>
+        <p className="label">Haystack</p>
         <h1 className="mt-2 text-2xl">
           {exists === false ? 'This link is not available' : 'Enter the passcode'}
         </h1>
