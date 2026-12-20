@@ -1,13 +1,11 @@
 flowchart TD
-    front["<b>1 · What you use</b><br/>Ask in plain English.<br/>Every claim links to<br/>the filing it came from.<br/>&nbsp;<br/><i>React · chat · reports</i>"]
+    front["<b>Frontend</b><br/>React · Vite<br/>TypeScript · Tailwind"]
+    back["<b>Backend</b><br/>Node.js · Express<br/>MongoDB · Better Auth"]
+    agent["<b>Agent</b><br/>Python · FastAPI<br/>LangChain · OpenAI<br/>S3 Vectors"]
 
-    back["<b>2 · The middle</b><br/>Knows who you are,<br/>keeps your conversations,<br/>stores your reports.<br/>&nbsp;<br/><i>Node · Express · MongoDB</i>"]
+    agent -- "answer" --> front
+    front -- "question" --> back
+    back -- "query" --> agent
 
-    brain["<b>3 · The researcher</b><br/>Works out what to look for,<br/>searches the filings,<br/>writes the answer.<br/>&nbsp;<br/><i>LangChain · OpenAI</i><br/><i>S3 Vectors</i>"]
-
-    brain -- "the answer, and its sources" --> front
-    front -- "your question" --> back
-    back -- "go and find out" --> brain
-
-    classDef layer fill:#eef2fb,stroke:#28527a,color:#13293f
-    class front,back,brain layer
+    classDef box fill:#eef2fb,stroke:#28527a,color:#13293f
+    class front,back,agent box

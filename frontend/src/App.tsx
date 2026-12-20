@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AppLayout } from './components/AppLayout.tsx';
 import { ChatPage } from './pages/Chat.tsx';
+import { HomePage } from './pages/Home.tsx';
 import { LoginPage } from './pages/Login.tsx';
 import { DocsPage } from './pages/Docs.tsx';
 import { OverviewPage } from './pages/Overview.tsx';
@@ -23,6 +24,7 @@ export default function App() {
 
       {/* Everything inside AppLayout requires a session. */}
       <Route element={<AppLayout />}>
+        <Route path="/home" element={<HomePage />} />
         <Route path="/chat" element={<ChatPage />} />
         <Route path="/chat/:threadId" element={<ChatPage />} />
         <Route path="/filings" element={<FilingsPage />} />
@@ -41,8 +43,8 @@ export default function App() {
           passcode is the credential; see routes/reports.ts. */}
       <Route path="/share/:shareId" element={<SharePage />} />
 
-      <Route path="/" element={<Navigate to="/chat" replace />} />
-      <Route path="*" element={<Navigate to="/chat" replace />} />
+      <Route path="/" element={<Navigate to="/home" replace />} />
+      <Route path="*" element={<Navigate to="/home" replace />} />
     </Routes>
   );
 }

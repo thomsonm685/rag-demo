@@ -16,12 +16,14 @@ import { useTheme } from '@/lib/theme.ts';
 import { cn } from '@/lib/utils.ts';
 
 const LINKS = [
+  { to: '/home', label: 'Home' },
   { to: '/chat', label: 'Chat' },
   { to: '/filings', label: 'Filings' },
   { to: '/reports', label: 'Reports' },
 ];
 
 const TITLES: Record<string, string> = {
+  '/home': 'Home',
   '/chat': 'Chat',
   '/filings': 'Filings',
   '/reports': 'Reports',

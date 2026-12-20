@@ -23,7 +23,7 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const next = (location.state as { from?: string } | null)?.from ?? '/chat';
+  const next = (location.state as { from?: string } | null)?.from ?? '/home';
 
   if (!isPending && session) return <Navigate to={next} replace />;
 
