@@ -5,6 +5,9 @@
   "description": "Root tooling (Husky, lint-staged, Prettier) plus the dev orchestrator. backend/, frontend/ and agent/ remain independent projects.",
   "scripts": {
     "dev": "bash scripts/dev.sh",
+    "present": "python3 -m http.server 8080 --directory docs/presentation",
+    "present:immersive": "python3 -m http.server 8081 --directory docs/presentation-immersive",
+    "present:open": "python3 -m http.server 8082 --directory docs/presentation-open",
     "prepare": "husky",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,yml,yaml,css}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,yml,yaml,css}\""

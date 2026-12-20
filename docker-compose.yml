@@ -1,16 +1,68 @@
+# The whole system, on one host.
+#
+#   cp .env.example .env && ./scripts/bootstrap-env.sh   # generate the secrets
+#   docker compose up -d --build
+#
+# Five services behind one TLS front door. Only Caddy publishes ports; everything
+# else talks over the private compose network and is unreachable from outside the
+# box. See docs/DEPLOY.md for the runbook.
+#
+# Local development does NOT use this file — that is `npm run dev`.
+
 services:
+  # The TLS front door. Serves the SPA, proxies /api, and serves the three decks.
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - frontend
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env, e.g. filings.example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # The decks, read-only and straight off disk: `git pull` updates them.
+      - ./docs:/srv/decks:ro
+      # Certificates live here. Losing this volume means re-issuing on next boot,
+      # which Let's Encrypt rate-limits — keep it.
+      - caddy-data:/data
+      - caddy-config:/config
+      - caddy-logs:/var/log/caddy
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp' # HTTP/3
+
   mongo:
     image: mongo:7
     restart: unless-stopped
-    ports:
-      - '27017:27017'
+    # No published port. The database is reachable only from the compose network;
+    # exposing 27017 on a public host is an open database even behind a firewall
+    # rule you have to remember to add.
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-filings}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?set MONGO_PASSWORD in .env}
     volumes:
       - mongo-data:/data/db
     healthcheck:
-      test: ['CMD', 'mongosh', '--quiet', '--eval', "db.adminCommand('ping')"]
+      test:
+        [
+          'CMD',
+          'mongosh',
+          '--quiet',
+          '-u',
+          '${MONGO_USER:-filings}',
+          '-p',
+          '${MONGO_PASSWORD}',
+          '--authenticationDatabase',
+          'admin',
+          '--eval',
+          "db.adminCommand('ping')",
+        ]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 20s
 
   backend:
     build:
@@ -22,95 +74,161 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      MONGODB_URI: mongodb://mongo:27017/template
-      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
-      FRONTEND_URL: http://localhost:8080
-      LOG_LEVEL: info
-      # Empty by default → S3 stays off. Set AWS_S3_BUCKET to turn it on.
+      MONGODB_URI: mongodb://${MONGO_USER:-filings}:${MONGO_PASSWORD}@mongo:27017/filings?authSource=admin
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+
+      # READ THIS BEFORE CHANGING IT.
+      #
+      # JWT_SECRET is not only session signing. Report passcodes are encrypted with
+      # a key derived from it (backend/src/models/Report.ts: sha256 of
+      # "report-passcode:" + JWT_SECRET). Rotate this value and every passcode on
+      # every report already shared becomes permanently undecryptable — the
+      # documents survive, the links stop opening, and nothing can recover them.
+      #
+      # Generate it once, back it up, and leave it alone.
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env — see docs/DEPLOY.md}
+
+      # Same origin as the app, because Caddy serves both from one hostname. That
+      # makes the session cookie first-party and takes CORS out of the picture.
+      FRONTEND_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env, e.g. https://filings.example.com}
+      BETTER_AUTH_URL: ${PUBLIC_URL}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+      # The bundled mongo is a standalone, which cannot do transactions.
+      BETTER_AUTH_DB_TRANSACTIONS: ${BETTER_AUTH_DB_TRANSACTIONS:-false}
+      # Public sign-up stays off. Accounts are made with the `seed` service below.
+      AUTH_ALLOW_SIGNUP: ${AUTH_ALLOW_SIGNUP:-false}
+      AUTH_MIN_PASSWORD_LENGTH: ${AUTH_MIN_PASSWORD_LENGTH:-8}
+
+      # Where the Python agent answers. No depends_on, on purpose — the API must
+      # still serve auth, filings and saved threads when the agent is down or
+      # still pulling its embedding model.
+      AGENT_URL: ${AGENT_URL:-http://agent:8000}
+      # Must match the agent's value exactly, or every call 401s.
+      AGENT_SHARED_SECRET: ${AGENT_SHARED_SECRET:?set AGENT_SHARED_SECRET in .env}
+      AGENT_TIMEOUT_MS: ${AGENT_TIMEOUT_MS:-120000}
+      # Writing a report pulls whole filings and writes a document over them. Two
+      # minutes is right for a chat turn and reliably too short for this.
+      AGENT_REPORT_TIMEOUT_MS: ${AGENT_REPORT_TIMEOUT_MS:-600000}
+
+      # The document bucket: the filing originals, keyed documents/<id>. The agent
+      # writes it on ingest and the backend reads it for the viewer, so both must
+      # name the same bucket.
       AWS_S3_BUCKET: ${AWS_S3_BUCKET:-}
       AWS_REGION: ${AWS_REGION:-us-east-1}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
-      AWS_S3_ENDPOINT: ${AWS_S3_ENDPOINT:-}
-      AWS_S3_FORCE_PATH_STYLE: ${AWS_S3_FORCE_PATH_STYLE:-false}
-      AWS_S3_PUBLIC_URL: ${AWS_S3_PUBLIC_URL:-}
-      AWS_S3_ACL: ${AWS_S3_ACL:-}
-      AWS_S3_PRESIGN_EXPIRES: ${AWS_S3_PRESIGN_EXPIRES:-900}
-      AWS_S3_MAX_UPLOAD_MB: ${AWS_S3_MAX_UPLOAD_MB:-100}
-      # Empty by default → email is logged, not sent. Set RESEND_API_KEY to send.
-      RESEND_API_KEY: ${RESEND_API_KEY:-}
-      EMAIL_FROM: ${EMAIL_FROM:-Template <onboarding@resend.dev>}
-      EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-}
-      EMAIL_DRY_RUN: ${EMAIL_DRY_RUN:-false}
-      EMAIL_TIMEOUT_MS: ${EMAIL_TIMEOUT_MS:-10000}
-      EMAIL_MAX_ATTEMPTS: ${EMAIL_MAX_ATTEMPTS:-3}
-      APP_NAME: ${APP_NAME:-Template}
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
-      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-}
-      # The bundled mongo service is a standalone, which cannot do transactions.
-      BETTER_AUTH_DB_TRANSACTIONS: ${BETTER_AUTH_DB_TRANSACTIONS:-false}
-      # Where the Python agent answers. Inside the compose network that is the service
-      # name; the backend proxies chat and analysis requests there. No depends_on, on
-      # purpose — the API must still serve auth and uploads when the agent is down.
-      AGENT_URL: ${AGENT_URL:-http://agent:8000}
-      AGENT_SHARED_SECRET: ${AGENT_SHARED_SECRET:-}
-      AGENT_TIMEOUT_MS: ${AGENT_TIMEOUT_MS:-120000}
-    ports:
-      - '3000:3000'
 
-  # Opt-in: `docker compose --profile agent up`
-  #
-  # Kept behind a profile because agent/main.py does not expose `app` yet — starting it
-  # today just crash-loops uvicorn. Drop the `profiles` key once the chat and health
-  # routes exist, and add a healthcheck against the health route at the same time.
+      APP_NAME: ${APP_NAME:-Filings}
+      # Empty by default → password-reset mail is logged, not sent.
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-Filings <onboarding@resend.dev>}
+      EMAIL_DRY_RUN: ${EMAIL_DRY_RUN:-false}
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
   agent:
     build:
       context: ./agent
-    profiles: [agent]
     restart: unless-stopped
     environment:
-      # Not `:?` — compose interpolates the whole file before it filters by profile, so a
-      # required var here would break a plain `docker compose up`. The agent validates it.
+      # One variable picks the provider and the model. Both of these are read by
+      # the SDKs directly; the agent validates that the one matching AGENT_MODEL
+      # is actually set and fails with a specific message if it is not.
+      #   AGENT_MODEL=openai:gpt-5.5          → needs OPENAI_API_KEY
+      #   AGENT_MODEL=anthropic:claude-sonnet-5 → needs ANTHROPIC_API_KEY
+      AGENT_MODEL: ${AGENT_MODEL:-openai:gpt-5.5}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      # Must match the backend's value exactly, or every call 401s.
-      AGENT_SHARED_SECRET: ${AGENT_SHARED_SECRET:-}
+
+      AGENT_SHARED_SECRET: ${AGENT_SHARED_SECRET:?set AGENT_SHARED_SECRET in .env}
+
       # LangSmith tracing. Off unless LANGSMITH_TRACING is true.
       LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
       LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
       LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-}
-      # S3 Vector Bucket — the embedding store. Separate from AWS_S3_BUCKET below.
+
+      # The embedding store. Separate from AWS_S3_BUCKET, which holds originals.
       S3_VECTOR_BUCKET: ${S3_VECTOR_BUCKET:-}
-      # The document bucket: the originals, keyed documents/<slug>. The agent writes it
-      # on every ingest and the backend reads it for the viewer, so both services must
-      # name the same bucket.
+      S3_VECTOR_INDEX: ${S3_VECTOR_INDEX:-sec-filings}
       AWS_S3_BUCKET: ${AWS_S3_BUCKET:-}
-      S3_VECTOR_INDEX: ${S3_VECTOR_INDEX:-}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-mukaj/fin-mpnet-base}
-      # Optional: the model is public. A token only lifts the anonymous rate limit,
-      # which matters when several containers pull it at the same time.
+      # Optional: the model is public. A token only lifts the anonymous rate
+      # limit, which matters when several containers pull it at once.
       HF_TOKEN: ${HF_TOKEN:-}
       AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_DEFAULT_REGION: ${AWS_REGION:-us-east-1}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
     volumes:
-      # Persist the downloaded embedding model (~400MB) across container restarts.
+      # Persist the downloaded embedding model (~400MB) across restarts. Without
+      # this every container start re-downloads it before answering anything.
       - hf-cache:/app/.cache/huggingface
-    ports:
-      - '8000:8000'
+    healthcheck:
+      # No curl in python:slim, so use the interpreter that is already there.
+      test:
+        [
+          'CMD',
+          'python',
+          '-c',
+          'import urllib.request,sys; sys.exit(0 if urllib.request.urlopen("http://127.0.0.1:8000/health",timeout=5).status==200 else 1)',
+        ]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      # First boot downloads the embedding model before the port answers.
+      start_period: 300s
 
   frontend:
     build:
       context: ./frontend
       args:
+        # Same-origin: the browser calls https://<host>/api/…, Caddy routes it.
         VITE_API_URL: /api
     restart: unless-stopped
     depends_on:
       - backend
-    ports:
-      - '8080:80'
+
+  # Not started by `up`. Public sign-up is off, so this is how the first account
+  # is made:
+  #
+  #   docker compose run --rm seed someone@firm.com 'a-long-password' Jane Doe
+  #
+  # It builds the `tools` stage of the backend image, which still has the dev
+  # dependencies and the scripts/ directory that the slim runtime image drops.
+  seed:
+    build:
+      context: ./backend
+      target: tools
+    profiles: [tools]
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      MONGODB_URI: mongodb://${MONGO_USER:-filings}:${MONGO_PASSWORD}@mongo:27017/filings?authSource=admin
+      JWT_SECRET: ${JWT_SECRET}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+      BETTER_AUTH_DB_TRANSACTIONS: ${BETTER_AUTH_DB_TRANSACTIONS:-false}
+      FRONTEND_URL: ${PUBLIC_URL}
+      BETTER_AUTH_URL: ${PUBLIC_URL}
+      AUTH_MIN_PASSWORD_LENGTH: ${AUTH_MIN_PASSWORD_LENGTH:-8}
+    entrypoint: ['npx', 'tsx', 'scripts/seed-user.ts']
 
 volumes:
   mongo-data:
   hf-cache:
+  caddy-data:
+  caddy-config:
+  caddy-logs:

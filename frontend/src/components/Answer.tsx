@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { cn } from '@/lib/utils.ts';
 import { Link } from 'react-router-dom';
 
 import { Markdown } from '@/components/Markdown.tsx';
@@ -22,9 +23,19 @@ interface Block {
   markers: number[];
 }
 
-function parse(answer: string): Block[] {
+/**
+ * A marker arrives one character at a time, and `MARKER` only matches a closed bracket —
+ * so mid-stream `[1` renders as literal text in the prose and then jumps to the margin a
+ * token later. Trimming an unterminated marker off the tail removes that flicker; it
+ * reappears as a real marker on the next flush.
+ *
+ * Only applied while streaming, so a saved answer renders exactly as it always has.
+ */
+const PARTIAL_MARKER = /\[\d{0,3}$/;
+
+function parse(answer: string, streaming = false): Block[] {
   return (
-    answer
+    (streaming ? answer.replace(PARTIAL_MARKER, '') : answer)
       // Split on blank lines only, so a bulleted list stays one block and renders as a
       // list rather than as several one-line paragraphs.
       .split(/\n{2,}/)
@@ -51,6 +62,7 @@ export function Answer({
   activeCitation,
   onHoverCitation,
   hrefForCitation,
+  streaming,
 }: {
   text: string;
   activeCitation: number | null;
@@ -62,8 +74,11 @@ export function Answer({
    * pair: one numeral is one passage, the button is all of them.
    */
   hrefForCitation?: (n: number) => string | null;
+  /** While true, an unterminated trailing marker is hidden rather than shown as text. */
+  streaming?: boolean;
 }) {
-  const blocks = useMemo(() => parse(text), [text]);
+  const blocks = useMemo(() => parse(text, streaming), [text, streaming]);
+  const lastBlock = blocks.length - 1;
 
   return (
     <div className="space-y-5">
@@ -110,7 +125,9 @@ export function Answer({
             })}
           </div>
 
-          <div className="measure">
+          {/* The caret trails the last block only, and only while tokens are still
+              arriving — it is the difference between "thinking" and "finished". */}
+          <div className={cn('measure', streaming && index === lastBlock && 'caret')}>
             <Markdown>{block.text}</Markdown>
           </div>
         </div>

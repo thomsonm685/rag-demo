@@ -1,0 +1,235 @@
+/* =============================================================================
+   Print / PDF export
+   -----------------------------------------------------------------------------
+   A document built from the same slide data, not a photograph of the viewport.
+   Light pages, dark type, one restrained accent, and charts still vector — so it
+   stays readable when it comes off a grayscale printer.
+   ========================================================================== */
+
+#print-doc {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 12mm 14mm;
+  }
+
+  html,
+  body {
+    height: auto;
+    overflow: visible;
+    background: var(--print-page-background);
+    color: var(--print-ink);
+  }
+
+  #app,
+  .topbar,
+  .workspace,
+  #stage,
+  #rail,
+  .notes,
+  #deck {
+    display: none !important;
+  }
+
+  #print-doc {
+    display: block;
+  }
+
+  .print-slide {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    break-after: page;
+    page-break-after: always;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    height: 165mm;
+    overflow: hidden;
+  }
+
+  .print-slide:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .print-slide__inner {
+    flex: 1;
+    min-height: 0;
+    font-size: 11pt;
+  }
+
+  /* The slide layouts are reused verbatim; only the surface treatment changes. */
+  .print-slide .slide {
+    gap: 0.9em;
+    height: 100%;
+  }
+
+  .print-slide .slide__head {
+    border-bottom: 0.4pt solid var(--print-rule);
+  }
+
+  .print-slide .eyebrow {
+    color: var(--print-accent);
+  }
+
+  .print-slide .slide__title,
+  .print-slide .column__title,
+  .print-slide .stat__value,
+  .print-slide .meta-grid dd,
+  .print-slide .lede,
+  .print-slide .bullets li,
+  .print-slide .agenda li,
+  .print-slide .roadmap li {
+    color: var(--print-ink);
+  }
+
+  .print-slide .slide__subtitle,
+  .print-slide .footnote,
+  .print-slide .stat__label,
+  .print-slide .stat__detail,
+  .print-slide .meta-grid dt,
+  .print-slide .chart__caption,
+  .print-slide .steps li {
+    color: var(--print-muted-ink);
+  }
+
+  .print-slide .column__meta {
+    color: var(--print-accent);
+  }
+
+  .print-slide .column--carded,
+  .print-slide .steps li {
+    background: var(--print-accent-wash);
+    border-color: var(--print-rule);
+  }
+
+  .print-slide .callout {
+    background: var(--print-accent-wash);
+    border-left-color: var(--print-accent);
+    color: var(--print-ink);
+  }
+
+  .print-slide .bullets li::before {
+    background: var(--print-accent);
+  }
+
+  .print-slide .agenda li::before,
+  .print-slide .roadmap li::before {
+    color: var(--print-accent);
+  }
+
+  .print-slide .meta-grid {
+    border-top: 0.4pt solid var(--print-rule);
+  }
+
+  .print-slide .slide__index {
+    display: none;
+  }
+
+  /* Charts stay vector and keep their labels as text. */
+  .print-slide .chart__svg {
+    max-height: 70mm;
+  }
+
+  .print-slide .chart__bar {
+    fill: var(--print-accent);
+    fill-opacity: 1;
+  }
+
+  .print-slide .chart__track {
+    fill: var(--print-accent-wash);
+  }
+
+  .print-slide .chart__label,
+  .print-slide .chart__value {
+    fill: var(--print-ink);
+  }
+
+  .print-slide .chart__note {
+    fill: var(--print-muted-ink);
+  }
+
+  /* The data table backs the chart up in grayscale and for screen readers. */
+  .print-slide .chart__table {
+    display: table;
+    width: 100%;
+    margin-top: 3mm;
+    border-collapse: collapse;
+    font-size: 9pt;
+  }
+
+  .print-slide .chart__table caption {
+    text-align: left;
+    padding-bottom: 1.5mm;
+    color: var(--print-muted-ink);
+  }
+
+  .print-slide .chart__table th,
+  .print-slide .chart__table td {
+    text-align: left;
+    padding: 1mm 2mm;
+    border-bottom: 0.4pt solid var(--print-rule);
+  }
+
+  .print-notes {
+    margin-top: 4mm;
+    padding-top: 2.5mm;
+    border-top: 0.4pt solid var(--print-rule);
+  }
+
+  .print-notes h3 {
+    margin: 0 0 1mm;
+    font-family: var(--font-mono);
+    font-size: 7.5pt;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--print-muted-ink);
+  }
+
+  .print-notes p {
+    margin: 0;
+    font-size: 9pt;
+    line-height: 1.4;
+    color: var(--print-ink);
+  }
+
+  .print-slide__foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 6mm;
+    margin-top: 3mm;
+    padding-top: 2mm;
+    border-top: 0.4pt solid var(--print-rule);
+    font-size: 8pt;
+    color: var(--print-muted-ink);
+  }
+
+  /* Handout: two slides to a page. */
+  .print-doc--handout .print-slide {
+    height: 78mm;
+    break-after: auto;
+    page-break-after: auto;
+    padding-bottom: 4mm;
+  }
+
+  .print-doc--handout .print-slide:nth-child(even) {
+    break-after: page;
+    page-break-after: always;
+    border-bottom: 0;
+  }
+
+  .print-doc--handout .print-slide:nth-child(odd) {
+    border-bottom: 0.4pt solid var(--print-rule);
+  }
+
+  .print-doc--handout .print-slide__inner {
+    font-size: 8.5pt;
+  }
+
+  .print-doc--handout .chart__svg {
+    max-height: 34mm;
+  }
+}

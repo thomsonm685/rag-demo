@@ -1,0 +1,431 @@
+/**
+ * The beat rail.
+ *
+ * Semantic buttons carry the navigation; a single WebGL renderer draws every
+ * miniature through one scissored pass, so twenty beats cost one context, not
+ * twenty. Geometry is shared across items — only the materials are per item,
+ * because colour is the thing that animates.
+ *
+ * A miniature is an abstraction of the beat's *object*, not of a slide layout:
+ * the corpus is a cloud, the roadmap a receding set of rungs, depth control a
+ * set of rings. Items are grey until hovered, focused or current; the current
+ * item is also marked structurally, so nothing depends on colour alone.
+ */
+
+import { THREE, clamp } from './world.js';
+import { stagingFor } from './staging.js';
+
+export class Navigator {
+  constructor({ mount, slides, template, onSelect }) {
+    this.mount = mount;
+    this.slides = slides;
+    this.template = template;
+    this.onSelect = onSelect;
+    this.items = [];
+    this.activeIndex = 0;
+    this.dirty = true;
+
+    this.#buildDom();
+    this.#buildScene();
+    this.#observe();
+  }
+
+  /* ------------------------------------------------------------------ DOM */
+
+  #buildDom() {
+    this.scroller = document.createElement('div');
+    this.scroller.className = 'rail__scroller';
+    this.scroller.setAttribute('data-no-wheel-nav', '');
+
+    this.list = document.createElement('ol');
+    this.list.className = 'rail__list';
+
+    let currentSection = null;
+    this.slides.forEach((slide, index) => {
+      if (slide.section && slide.section !== currentSection) {
+        currentSection = slide.section;
+        const heading = document.createElement('li');
+        heading.className = 'rail__section';
+        heading.setAttribute('aria-hidden', 'true');
+        heading.textContent = currentSection;
+        this.list.append(heading);
+      }
+
+      const li = document.createElement('li');
+      li.className = 'rail__item';
+
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'rail__button';
+      button.dataset.index = String(index);
+      button.setAttribute(
+        'aria-label',
+        `Go to slide ${index + 1}: ${slide.title ?? slide.eyebrow ?? slide.id}`,
+      );
+
+      const thumb = document.createElement('span');
+      thumb.className = 'rail__thumb';
+      thumb.append(flatThumb(slide));
+
+      const number = document.createElement('span');
+      number.className = 'rail__number mono';
+      number.textContent = String(index + 1).padStart(2, '0');
+
+      const label = document.createElement('span');
+      label.className = 'rail__label';
+      label.textContent = slide.title ?? slide.eyebrow ?? slide.id;
+
+      button.append(thumb, number, label);
+      li.append(button);
+      this.list.append(li);
+
+      const item = { slide, index, button, thumb, t: 0, target: 0, group: null };
+      this.items.push(item);
+
+      button.addEventListener('click', () => this.onSelect(index));
+      button.addEventListener('pointerenter', () => this.#setTarget(item, 1));
+      button.addEventListener('pointerleave', () =>
+        this.#setTarget(item, item.index === this.activeIndex ? 1 : 0),
+      );
+      button.addEventListener('focus', () => this.#setTarget(item, 1));
+      button.addEventListener('blur', () =>
+        this.#setTarget(item, item.index === this.activeIndex ? 1 : 0),
+      );
+    });
+
+    this.scroller.append(this.list);
+    this.mount.append(this.scroller);
+    this.scroller.addEventListener('scroll', () => {
+      this.dirty = true;
+    });
+  }
+
+  /* ---------------------------------------------------------- miniatures */
+
+  #buildScene() {
+    this.canvas = document.createElement('canvas');
+    this.canvas.className = 'rail__canvas';
+    this.canvas.setAttribute('aria-hidden', 'true');
+
+    try {
+      this.renderer = new THREE.WebGLRenderer({
+        canvas: this.canvas,
+        alpha: true,
+        antialias: true,
+      });
+    } catch {
+      this.renderer = null;
+    }
+    if (!this.renderer) {
+      this.mount.classList.add('rail--no-webgl');
+      return;
+    }
+
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setScissorTest(true);
+    this.mount.prepend(this.canvas);
+    this.mount.classList.add('rail--webgl');
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(30, 1, 0.1, 40);
+    this.camera.position.set(0.6, 0.55, 3.2);
+    this.camera.lookAt(0, 0, 0);
+
+    this.scene.add(new THREE.AmbientLight(0xffffff, 1.6));
+    const key = new THREE.DirectionalLight(0xffffff, 2.1);
+    key.position.set(2, 3, 4);
+    this.scene.add(key);
+
+    /* Two shared geometries cover every miniature in the deck. */
+    this.box = new THREE.BoxGeometry(1, 1, 1);
+    this.ring = new THREE.TorusGeometry(1, 0.045, 5, 36);
+    const nav = this.template.navigator;
+
+    for (const item of this.items) {
+      const group = new THREE.Group();
+      group.visible = false;
+
+      item.markMaterial = new THREE.MeshStandardMaterial({
+        color: new THREE.Color().setStyle(nav.inactive),
+        roughness: 0.5,
+        metalness: 0.1,
+      });
+      item.baseMaterial = new THREE.MeshStandardMaterial({
+        color: new THREE.Color().setStyle(nav.inactiveBase),
+        roughness: 0.75,
+        metalness: 0.05,
+      });
+
+      for (const part of formFor(item.slide)) {
+        const geometry = part.shape === 'ring' ? this.ring : this.box;
+        const mesh = new THREE.Mesh(geometry, part.faint ? item.baseMaterial : item.markMaterial);
+        mesh.scale.set(part.s?.[0] ?? 0.1, part.s?.[1] ?? 0.1, part.s?.[2] ?? 0.1);
+        mesh.position.set(part.p?.[0] ?? 0, part.p?.[1] ?? 0, part.p?.[2] ?? 0);
+        if (part.r) mesh.rotation.set(part.r[0], part.r[1], part.r[2]);
+        group.add(mesh);
+      }
+
+      item.group = group;
+      this.scene.add(group);
+    }
+
+    this.colourInactive = new THREE.Color().setStyle(nav.inactive);
+    this.colourActive = new THREE.Color().setStyle(nav.active);
+    this.colourBaseInactive = new THREE.Color().setStyle(nav.inactiveBase);
+    this.colourBaseActive = new THREE.Color().setStyle(nav.activeBase);
+  }
+
+  #observe() {
+    const rearm = () => {
+      this.dirty = true;
+    };
+    window.addEventListener('resize', rearm);
+    window.addEventListener('scroll', rearm, { passive: true });
+  }
+
+  #setTarget(item, value) {
+    item.target = value;
+    this.dirty = true;
+  }
+
+  /* -------------------------------------------------------------- public */
+
+  setActive(index) {
+    this.activeIndex = index;
+    for (const item of this.items) {
+      const active = item.index === index;
+      item.button.classList.toggle('is-active', active);
+      item.button.setAttribute('aria-current', active ? 'true' : 'false');
+      if (!item.button.matches(':hover, :focus-visible')) item.target = active ? 1 : 0;
+    }
+    this.dirty = true;
+
+    const button = this.items[index]?.button;
+    if (button) {
+      const box = button.getBoundingClientRect();
+      const frame = this.scroller.getBoundingClientRect();
+      if (
+        box.top < frame.top + 8 ||
+        box.bottom > frame.bottom - 8 ||
+        box.left < frame.left ||
+        box.right > frame.right
+      ) {
+        button.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+      }
+    }
+  }
+
+  /** Called from the main loop. Renders only while something is still moving. */
+  update(delta) {
+    if (!this.renderer) return;
+
+    let moving = false;
+    for (const item of this.items) {
+      const next = item.t + (item.target - item.t) * clamp(delta * 9, 0, 1);
+      if (Math.abs(next - item.t) > 0.0008) moving = true;
+      item.t = Math.abs(item.target - next) < 0.0008 ? item.target : next;
+    }
+    if (!moving && !this.dirty) return;
+    this.dirty = moving;
+
+    const frame = this.mount.getBoundingClientRect();
+    const width = Math.max(1, Math.round(frame.width));
+    const height = Math.max(1, Math.round(frame.height));
+    if (this.canvas.width !== width || this.canvas.height !== height) {
+      this.renderer.setSize(width, height, false);
+    }
+    /* Clear the whole canvas first: clearing with the scissor still set would
+       only wipe whichever rectangle was drawn last. */
+    this.renderer.setScissorTest(false);
+    this.renderer.clear(true, true, true);
+    this.renderer.setScissorTest(true);
+
+    const nav = this.template.navigator;
+
+    for (const item of this.items) {
+      const rect = item.thumb.getBoundingClientRect();
+      if (rect.width < 4 || rect.height < 4) continue;
+      if (rect.bottom < frame.top - 8 || rect.top > frame.bottom + 8) continue;
+      if (rect.right < frame.left - 8 || rect.left > frame.right + 8) continue;
+
+      const x = Math.round(rect.left - frame.left);
+      const y = Math.round(frame.bottom - rect.bottom);
+      const w = Math.round(rect.width);
+      const h = Math.round(rect.height);
+
+      item.markMaterial.color.copy(this.colourInactive).lerp(this.colourActive, item.t);
+      item.baseMaterial.color.copy(this.colourBaseInactive).lerp(this.colourBaseActive, item.t);
+
+      item.group.visible = true;
+      item.group.rotation.y = -nav.spin * item.t;
+      item.group.position.y = nav.lift * item.t;
+
+      this.renderer.setViewport(x, y, w, h);
+      this.renderer.setScissor(x, y, w, h);
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.render(this.scene, this.camera);
+
+      item.group.visible = false;
+    }
+  }
+
+  dispose() {
+    this.box?.dispose();
+    this.ring?.dispose();
+    for (const item of this.items) {
+      item.baseMaterial?.dispose();
+      item.markMaterial?.dispose();
+    }
+    this.renderer?.dispose();
+  }
+}
+
+/* ------------------------------------------ miniature form per device */
+
+/** A stable scatter for the corpus miniature. */
+function cloud(count, seed) {
+  let s = seed;
+  const parts = [];
+  for (let i = 0; i < count; i += 1) {
+    const r = () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296 - 0.5;
+    };
+    parts.push({
+      p: [r() * 1.7, r() * 1.0, r() * 1.0],
+      s: [0.055, 0.075, 0.012],
+      faint: i % 4 !== 0,
+    });
+  }
+  return parts;
+}
+
+/** The abstract form of a beat's object. Units are the miniature's own. */
+function formFor(slide) {
+  const stage = stagingFor(slide);
+  switch (stage.device) {
+    case 'void':
+      return [
+        { p: [0, -0.3, 0], s: [1.5, 0.02, 0.02], faint: true },
+        { p: [0, 0.1, 0], s: [0.5, 0.06, 0.06] },
+      ];
+    case 'ladder':
+      return [0, 1, 2, 3, 4].map((i) => ({
+        p: [-0.5 + i * 0.18, 0.44 - i * 0.22, -i * 0.12],
+        s: [0.72 - i * 0.07, 0.035, 0.035],
+        faint: i > 1,
+      }));
+    case 'field':
+      return cloud(26, 1337).concat(
+        stage.mode === 'overview'
+          ? [0, 1, 2].map((i) => ({ p: [-0.5 + i * 0.5, 0.1, 0], s: [0.02, 0.9, 0.02] }))
+          : [],
+      );
+    case 'threads':
+      return [
+        { p: [-0.62, 0, 0], s: [0.1, 0.5, 0.05] },
+        ...[0, 1, 2, 3].map((i) => ({
+          p: [0.3 + (i % 2) * 0.3, 0.42 - i * 0.26, -0.1 * i],
+          s: [0.06, 0.09, 0.012],
+        })),
+        ...[0, 1, 2, 3].map((i) => ({
+          p: [-0.16 + (i % 2) * 0.15, 0.21 - i * 0.13, -0.05 * i],
+          s: [0.62, 0.012, 0.012],
+          faint: true,
+        })),
+      ];
+    case 'corridor':
+      return [0, 1, 2, 3, 4, 5].map((i) => ({
+        p: [i % 2 === 0 ? -0.4 + i * 0.1 : 0.4 - i * 0.1, 0.4 - i * 0.16, -i * 0.2],
+        s: [0.3 - i * 0.03, 0.03, 0.03],
+        faint: i > 2,
+      }));
+    case 'overlook':
+      return [
+        { p: [0, -0.4, 0], s: [1.6, 0.02, 0.02], faint: true },
+        { p: [0, -0.4, -0.4], s: [1.2, 0.02, 0.02], faint: true },
+        { p: [0, 0.2, 0], s: [0.12, 0.12, 0.12] },
+      ];
+    case 'volumes':
+      return [
+        { p: [-0.62, 0, 0], s: [0.42, 0.42, 0.42], faint: stage.mode !== 'stores' },
+        { p: [0, 0, 0], s: [0.42, 0.42, 0.42] },
+        { p: [0.62, 0, 0], s: [0.42, 0.42, 0.42], faint: true },
+        { p: [0, 0, 0], s: [1.7, 0.025, 0.025] },
+      ];
+    case 'edge':
+      return [
+        { p: [0, 0, 0], s: [0.02, 0.9, 0.9] },
+        { p: [-0.55, 0, 0], s: [0.4, 0.4, 0.4], faint: true },
+        { p: [0.55, 0, 0], s: [0.4, 0.4, 0.4], faint: true },
+        { p: [0.1, 0, 0], s: [0.22, 0.07, 0.07] },
+      ];
+    case 'swap':
+      return [
+        { p: [0, -0.34, 0], s: [0.95, 0.22, 0.4], faint: true },
+        { p: [0, 0.05, 0], s: [0.5, 0.22, 0.35] },
+        { p: [0, 0.5, 0], s: [0.5, 0.22, 0.35], faint: true },
+      ];
+    case 'shells':
+      return [
+        { p: [0, 0, 0], s: [0.1, 0.1, 0.1] },
+        { shape: 'ring', p: [0, 0, 0], s: [0.3, 0.3, 0.3], r: [Math.PI / 2, 0, 0] },
+        { shape: 'ring', p: [0, 0, 0], s: [0.58, 0.58, 0.58], r: [Math.PI / 2, 0, 0], faint: true },
+        { shape: 'ring', p: [0, 0, 0], s: [0.86, 0.86, 0.86], r: [Math.PI / 2, 0, 0], faint: true },
+      ];
+    case 'stream':
+      return [
+        ...Array.from({ length: 12 }, (_, i) => ({
+          p: [-0.66 + i * 0.12, 0.26, 0],
+          s: [0.035, 0.16, 0.035],
+          faint: i > 7,
+        })),
+        { p: [-0.2, -0.32, -0.2], s: [0.7, 0.12, 0.3], faint: true },
+      ];
+    case 'gauge':
+      return [
+        { p: [-0.55, 0, 0], s: [0.46, 0.46, 0.46], faint: true },
+        { p: [0.35, -0.1, 0], s: [0.9, 0.02, 0.02], faint: true },
+        { p: [0.3, 0, 0], s: [0.1, 0.22, 0.02] },
+      ];
+    default:
+      return [
+        { p: [0, 0.2, 0], s: [0.9, 0.05, 0.05] },
+        { p: [0, -0.1, 0], s: [0.6, 0.04, 0.04], faint: true },
+      ];
+  }
+}
+
+/** The non-WebGL thumbnail: the same form, flattened to SVG. */
+function flatThumb(slide) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '-0.95 -0.62 1.9 1.24');
+  svg.setAttribute('class', 'rail__thumb-svg');
+  svg.setAttribute('aria-hidden', 'true');
+
+  for (const part of formFor(slide)) {
+    const node = document.createElementNS(
+      'http://www.w3.org/2000/svg',
+      part.shape === 'ring' ? 'circle' : 'rect',
+    );
+    const [x, y] = [part.p?.[0] ?? 0, part.p?.[1] ?? 0];
+    if (part.shape === 'ring') {
+      node.setAttribute('cx', String(x));
+      node.setAttribute('cy', String(-y));
+      node.setAttribute('r', String(part.s?.[0] ?? 0.2));
+      node.setAttribute('fill', 'none');
+      node.setAttribute('stroke-width', '0.02');
+    } else {
+      node.setAttribute('x', String(x - (part.s?.[0] ?? 0.1) / 2));
+      node.setAttribute('y', String(-y - (part.s?.[1] ?? 0.1) / 2));
+      node.setAttribute('width', String(part.s?.[0] ?? 0.1));
+      node.setAttribute('height', String(part.s?.[1] ?? 0.1));
+    }
+    node.setAttribute('class', part.faint ? 'rail__thumb-faint' : 'rail__thumb-mark');
+    svg.append(node);
+  }
+  return svg;
+}
+
+export default Navigator;

@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { NavLink, Outlet, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import {
+  Link,
+  NavLink,
+  Navigate,
+  Outlet,
+  useLocation,
+  useNavigate,
+  useParams,
+} from 'react-router-dom';
 import { MessageSquare, Plus, X } from 'lucide-react';
 import { signOut, useSession } from '@/lib/auth-client.ts';
 import { ThemeToggle } from '@/components/ThemeToggle.tsx';
@@ -10,11 +18,17 @@ import { cn } from '@/lib/utils.ts';
 const LINKS = [
   { to: '/chat', label: 'Chat' },
   { to: '/filings', label: 'Filings' },
+  { to: '/reports', label: 'Reports' },
 ];
 
 const TITLES: Record<string, string> = {
   '/chat': 'Chat',
   '/filings': 'Filings',
+  '/reports': 'Reports',
+  // Deliberately not in LINKS: the account is reached from the identity at the foot of
+  // the rail, not from the primary nav, but it still needs a header title or it falls
+  // through to the wrong one.
+  '/account': 'Account',
 };
 
 /** What the sidebar and the thread view share. */
@@ -132,15 +146,31 @@ export function AppLayout() {
           </div>
         )}
 
-        <div className="mt-auto border-t border-border p-3">
-          <p className="truncate font-mono text-xs text-muted-foreground">{session.user.email}</p>
-        </div>
+        {/* The identity at the foot of the rail is now the way into the account — where
+            a signed-in app usually puts it, and the only thing on screen that was already
+            about who you are. */}
+        <Link
+          to="/account"
+          className="hover-elevate mt-auto block border-t border-border p-3"
+          data-selected={location.pathname === '/account'}
+        >
+          <span className="truncate block font-mono text-xs text-muted-foreground">
+            {session.user.email}
+          </span>
+          <span className="label mt-0.5 block">Account and settings</span>
+        </Link>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex flex-none items-center gap-4 border-b border-border px-3 py-2">
           <span className="font-display text-sm font-semibold">
-            {TITLES[location.pathname] ?? (onChat ? 'Chat' : 'Filings')}
+            {/* Longest matching prefix, so a nested route like /reports/:id inherits its
+                section's title instead of falling through to the wrong one. */}
+            {TITLES[location.pathname] ??
+              Object.entries(TITLES).find(([path]) =>
+                location.pathname.startsWith(`${path}/`),
+              )?.[1] ??
+              (onChat ? 'Chat' : 'Filings')}
           </span>
 
           <nav className="flex items-center gap-4 md:hidden">

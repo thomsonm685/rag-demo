@@ -555,11 +555,204 @@
   }
 }
 
+/* ---------------------------------------------------------------------------
+   Motion
+   ---------------------------------------------------------------------------
+   The first animations in this system, and deliberately few. Elevation is lightness and
+   interaction is an overlay — motion is the third register, reserved for things that are
+   genuinely happening: a search in flight, an answer arriving, a figure counting up to a
+   number that was fetched rather than typed.
+
+   All of it is suppressed under prefers-reduced-motion, below.
+   --------------------------------------------------------------------------- */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.35rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes caret {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  55%,
+  100% {
+    opacity: 0.15;
+  }
+}
+
+/* The tick draws itself rather than appearing. The drawing is the message — it reads as
+   "this was checked", where a static tick reads as "this was always fine". */
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes pop {
+  0% {
+    transform: scale(0.8);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes sweep {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@layer components {
+  /* A step row arriving, a reference appearing. Short enough to register as "this is
+     new" without making the reader wait for it. */
+  .rise {
+    animation: rise 0.22s ease-out both;
+  }
+
+  /* The block after the last streamed word. Reads as a pulse rather than a blink —
+     a hard on/off is distracting at the edge of vision while you are reading. */
+  .caret::after {
+    content: '';
+    display: inline-block;
+    width: 0.45em;
+    height: 1em;
+    margin-left: 0.12em;
+    vertical-align: -0.12em;
+    background: hsl(var(--primary));
+    border-radius: 1px;
+    animation: caret 1.1s ease-in-out infinite;
+  }
+
+  /* The unlock confirmation. The ring pops, the tick draws through it. */
+  .seal {
+    animation: pop 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+  }
+
+  .seal-tick {
+    /* Both values must exceed the path length, or the line starts partly drawn. */
+    stroke-dasharray: 48;
+    stroke-dashoffset: 48;
+    animation: draw 0.38s ease-out 0.16s forwards;
+  }
+
+  /* A skeleton shaped like the thing it stands in for. */
+  .shimmer {
+    background: linear-gradient(
+      90deg,
+      hsl(var(--muted)) 25%,
+      hsl(var(--border)) 50%,
+      hsl(var(--muted)) 75%
+    );
+    background-size: 200% 100%;
+    animation: sweep 1.4s linear infinite;
+    border-radius: var(--radius-chip);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+    /* Duration alone is not enough: an infinite animation still loops forever at 0.01ms,
+       which is a flicker rather than stillness. */
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Print — the exported report
+   ---------------------------------------------------------------------------
+   The browser's own engine does pagination, widows and hyphenation better than any
+   JavaScript PDF library, so "export" is a print stylesheet and Save as PDF. What it
+   needs from us is paper colours, a sensible page box, and instructions about what may
+   not be split across a page break.
+   --------------------------------------------------------------------------- */
+@media print {
+  @page {
+    size: A4;
+    margin: 18mm 16mm;
+  }
+
+  /* Ink on paper, whatever theme the screen was in. A dark report wastes a cartridge
+     and reads badly. */
+  :root,
+  :root.dark {
+    --bg: 0 0% 100%;
+    --card: 0 0% 100%;
+    --fg: 0 0% 0%;
+    --muted-fg: 0 0% 35%;
+    --border: 0 0% 80%;
+    --primary: 0 0% 20%;
+  }
+
+  body {
+    background: #fff;
+    font-size: 10.5pt;
+    line-height: 1.5;
+  }
+
+  .report {
+    max-width: none;
+    padding: 0;
+  }
+
+  /* The running head repeats on every page; the screen-only chrome does not print. */
+  .report-head {
+    position: running(head);
+  }
+
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+  }
+
+  /* A reference split over a page boundary is harder to follow than one pushed whole to
+     the next page. Same for a table or a code block. */
+  .reference,
+  .prose table,
+  .prose pre,
+  .prose blockquote {
+    break-inside: avoid;
+  }
+
+  .prose p {
+    orphans: 3;
+    widows: 3;
+  }
+
+  /* A link's text is useless on paper without its target; the reference list already
+     prints each URL, so this only affects links inside the prose. */
+  .prose a::after {
+    content: ' (' attr(href) ')';
+    font-size: 9pt;
+    color: #555;
+  }
+
+  /* Nothing interactive survives printing. */
+  button,
+  nav,
+  .no-print {
+    display: none !important;
   }
 }

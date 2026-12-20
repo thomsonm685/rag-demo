@@ -15,6 +15,8 @@ export interface AuthUser {
   firstName: string;
   lastName: string;
   themePreference: 'light' | 'dark';
+  defaultDepth: 'brief' | 'standard' | 'deep';
+  defaultReferences: number;
   emailVerified: boolean;
 }
 
@@ -26,6 +28,17 @@ declare module 'express-serve-static-core' {
 
 function themeOf(value: unknown): 'light' | 'dark' {
   return value === 'light' ? 'light' : 'dark';
+}
+
+function depthOf(value: unknown): 'brief' | 'standard' | 'deep' {
+  return value === 'brief' || value === 'deep' ? value : 'standard';
+}
+
+/** Clamped on read as well as on write: a value stored under older bounds still has to
+ *  be usable, and the agent would reject anything outside 1-50. */
+function referencesOf(value: unknown): number {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 && n <= 50 ? n : 10;
 }
 
 /** Splits Better Auth's single `name` when firstName/lastName were never set. */
@@ -54,6 +67,8 @@ export async function getSessionUser(
     firstName: user.firstName || fallback.firstName,
     lastName: user.lastName || fallback.lastName,
     themePreference: themeOf(user.themePreference),
+    defaultDepth: depthOf(user.defaultDepth),
+    defaultReferences: referencesOf(user.defaultReferences),
     emailVerified: Boolean(user.emailVerified),
   };
 }

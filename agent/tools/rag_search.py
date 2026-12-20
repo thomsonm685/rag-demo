@@ -1,4 +1,4 @@
-"""RAG search over the SEC filing corpus — the agent's one tool.
+"""RAG search over the SEC filing corpus
 
 Two changes from the first draft:
 
@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import logging
 from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any
 
 from langchain_core.tools import tool
 from langchain_core.vectorstores import InMemoryVectorStore
+from langgraph.runtime import get_runtime
 
 from embeddings.vector_store import get_vector_store
 
@@ -30,6 +32,63 @@ logger = logging.getLogger(__name__)
 _citations: ContextVar[list[dict[str, Any]] | None] = ContextVar("rag_citations", default=None)
 
 MAX_SNIPPET_CHARS = 900
+
+DEFAULT_REFERENCES = 10
+MIN_REFERENCES = 1
+MAX_REFERENCES = 50
+
+
+@dataclass
+class SearchContext:
+    """Per-request settings the caller chooses, which the model does not get a vote on.
+
+    Passed as `context=` on the graph call and read back here through LangGraph's runtime
+    rather than through another ContextVar. Two reasons: it is the mechanism langgraph
+    provides for exactly this, and it survives the thread hop — `rag_search` is sync, so
+    the graph runs it in a worker thread, and the runtime travels with the copied context.
+    """
+
+    references: int = DEFAULT_REFERENCES
+
+
+def _requested_references() -> int | None:
+    """How many passages the caller asked for, or None outside a graph run.
+
+    Returns None rather than raising when there is no runtime: `/search` invokes this tool
+    directly with no graph around it, and the agent's own tests call it bare.
+    """
+    try:
+        runtime = get_runtime(SearchContext)
+    except (RuntimeError, LookupError, KeyError):
+        return None
+
+    context = getattr(runtime, "context", None)
+    references = getattr(context, "references", None)
+    return references if isinstance(references, int) else None
+
+
+def _resolve_limit(explicit: int | None) -> int:
+    """The caller's setting is a ceiling; the model may ask for fewer, never more.
+
+    That asymmetry is the whole meaning of the control. Someone who sets it to five is
+    saying "do not bury me", and a model that decides forty passages would be useful must
+    not overrule them — but a model that recognises a narrow question and asks for three
+    is being helpful, so that direction is allowed.
+
+    The clamp matters independently: `limit` reaches this function from a language model,
+    and an unclamped one is a request for ten thousand passages away from an enormous bill.
+    """
+    ceiling = _requested_references()
+
+    if explicit is not None:
+        # An explicit limit with no ceiling set is honoured as given — that is `/search`,
+        # whose own limit is already validated 1-50. Capping it at the default here made
+        # a request for twelve passages quietly return ten.
+        chosen = explicit if ceiling is None else min(explicit, ceiling)
+    else:
+        chosen = ceiling if ceiling is not None else DEFAULT_REFERENCES
+
+    return max(MIN_REFERENCES, min(MAX_REFERENCES, chosen))
 
 
 def start_capture() -> None:
@@ -60,14 +119,16 @@ def _record(doc: Any, score: float) -> dict[str, Any]:
 
 
 @tool
-def rag_search(query: str, limit: int = 10, ticker: str | None = None) -> str:
+def rag_search(query: str, limit: int | None = None, ticker: str | None = None) -> str:
     """Search the SEC filing corpus (10-K and 10-Q) for passages matching the query.
 
     Args:
         query: What to look for, in plain language.
-        limit: Maximum number of passages to return.
+        limit: How many passages to return. Leave this unset unless the person asking
+            named a number — unset means "use however many they configured".
         ticker: Optional ticker symbol (e.g. AAPL) to restrict the search to one company.
     """
+    limit = _resolve_limit(limit)
     store = get_vector_store()
 
     # Metadata filtering is what the per-chunk ticker stamp exists for — without it a

@@ -26,7 +26,7 @@ flowchart TD
         verify -->|Yes| agent["LangChain agent"]
         agent --> tool["rag_search:<br/>search the filings, optionally one ticker"]
         tool --> passages["Closest passages, each with its<br/>company, form, date and EDGAR link"]
-        passages --> claude["Claude writes the answer,<br/>marking each claim with its source"]
+        passages --> claude["The model writes the answer,<br/>marking each claim with its source"]
         claude --> more{"Enough evidence to answer?"}
         more -->|"No, search again"| tool
         more -->|Yes| reply["Answer plus the passages behind it"]
@@ -43,12 +43,37 @@ flowchart TD
         corpus --> merge
     end
 
+    subgraph report["4 · Writing and sharing a report"]
+        direction TB
+        startrep(["Analyst asks for a report on the thread"]) --> reppost["POST /api/reports"]
+        reppost --> repquota{"Under 10 reports this hour?"}
+        repquota -->|No| repthrottled[/"429 rate limited"/]
+        repquota -->|Yes| row["Create the row: share id,<br/>sealed passcode, status generating"]
+        row --> accepted[/"202 Accepted. The link and passcode<br/>come back before the document exists"/]
+        accepted --> queue(["/reports — the queue,<br/>every link and passcode"])
+        row --> bg["Not awaited: sign the call,<br/>Agent POST /report"]
+        bg --> repagent["Report agent, its own graph"]
+        repagent --> fetch["fetch_documents_by_ids:<br/>whole filings, 8 at most,<br/>60k characters each"]
+        fetch --> synth["The model writes semantic HTML:<br/>no stylesheet, no fence, no wrapper"]
+        synth --> finished{"Did it finish?"}
+        finished -->|Yes| ready["status ready, title taken<br/>from the document's own heading"]
+        finished -->|No| failed[/"status failed, reason stored.<br/>Never left on generating"/]
+        share(["Recipient opens the share link"]) --> prompt{"Passcode to hand?"}
+        prompt -->|"Yes: in the link, or owned by this account"| unlock
+        prompt -->|No| typed["Reader types it"]
+        typed --> unlock["POST /api/share/:shareId"]
+        unlock --> matched{"Link live, and passcode right?"}
+        matched -->|No| denied[/"401 SHARE_DENIED. One answer for<br/>unknown link, revoked link, wrong code"/]
+        matched -->|Yes| doc["The report, in the reader's own theme"]
+    end
+
     subgraph stores["Where it all lands"]
         direction LR
         vectors[("S3 Vector Bucket<br/>vectors + passage text<br/>+ filing metadata")]
         original[("S3, documents/<br/>the filing text, unchanged")]
         catalogue[("MongoDB<br/>catalogue row,<br/>metadata only")]
         saved[("MongoDB<br/>saved thread,<br/>text only")]
+        reports[("MongoDB<br/>report: the document,<br/>share id, sealed passcode")]
     end
 
     embed ~~~ ask
@@ -57,6 +82,13 @@ flowchart TD
     embed --> original
     indexed -->|Yes| catalogue
     margin --> saved
+    margin --> startrep
+    row --> reports
+    ready --> reports
+    failed --> reports
+    queue -. reads .-> reports
+    unlock -. reads .-> reports
+    fetch -. reads .-> original
     tool -. reads .-> vectors
     getdoc -. reads .-> original
     merge -. reads .-> catalogue
@@ -64,5 +96,5 @@ flowchart TD
 
     classDef fail fill:#fde8e8,stroke:#c81e1e,color:#7f1d1d
     classDef store fill:#e8f0fb,stroke:#28527a,color:#13293f
-    class drop,unauth,throttled,badsig fail
-    class vectors,catalogue,saved,original store
+    class drop,unauth,throttled,badsig,repthrottled,failed,denied fail
+    class vectors,catalogue,saved,original,reports store

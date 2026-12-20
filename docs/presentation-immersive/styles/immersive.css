@@ -1,0 +1,1021 @@
+/* =============================================================================
+   Filings — the immersive cut
+   -----------------------------------------------------------------------------
+   Colour and type come from the active template as CSS custom properties
+   (see src/templates/). Nothing here hard-codes a hue. Numeric type tokens are
+   unitless so one scale drives both the pixel-authored world type and the
+   point-based print document.
+
+   There is no panel class in this file. Copy stands in the space as bare type
+   with a soft scrim behind it — enough to hold contrast over the corpus, not
+   enough to read as a card.
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--c-ground);
+  color: var(--c-fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.mono,
+code.mono {
+  font-family: var(--font-mono);
+  font-feature-settings: 'tnum' 1;
+  letter-spacing: -0.01em;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------ shell */
+
+#app {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100dvh;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 0.7rem 1.25rem;
+  background: var(--c-surface);
+  border-bottom: 1px solid var(--c-border);
+}
+
+.topbar__identity {
+  display: flex;
+  align-items: baseline;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.topbar__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.topbar__meta {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--c-muted-fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topbar__spacer {
+  flex: 1;
+}
+
+.control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.38rem 0.7rem;
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--c-fg);
+  background: transparent;
+  border: 1px solid var(--c-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.control:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--c-fg) 7%, transparent);
+}
+
+.control:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.control--primary {
+  border-color: var(--c-border-strong);
+  color: var(--c-accent);
+}
+
+.counter {
+  font-size: 0.8rem;
+  color: var(--c-muted-fg);
+  min-width: 4.5rem;
+  text-align: center;
+}
+
+.counter strong {
+  color: var(--c-fg);
+  font-weight: 600;
+}
+
+.export {
+  position: relative;
+}
+
+.export > summary {
+  list-style: none;
+}
+
+.export > summary::-webkit-details-marker {
+  display: none;
+}
+
+.export__panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.5rem);
+  z-index: 20;
+  width: 17rem;
+  padding: 0.85rem;
+  background: var(--c-panel-raised);
+  border: 1px solid var(--c-border);
+  border-radius: 8px;
+}
+
+.export__panel label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin-bottom: 0.55rem;
+  font-size: 0.78rem;
+  color: var(--c-muted-fg);
+}
+
+.export__status {
+  margin: 0.5rem 0 0;
+  font-size: 0.72rem;
+  color: var(--c-muted-fg);
+  min-height: 1em;
+}
+
+/* --------------------------------------------------------------- workspace */
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15rem;
+  min-height: 0;
+}
+
+#stage {
+  position: relative;
+  overflow: hidden;
+  background: var(--c-ground);
+  touch-action: pan-y;
+  cursor: default;
+}
+
+.stage__gl,
+.stage__css {
+  position: absolute;
+  inset: 0;
+}
+
+.stage__gl {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.stage__css {
+  pointer-events: none;
+}
+
+/* Off-screen measuring bench. Type groups are moved here to be measured, then
+   handed back; a CSS3DObject's element is detached until its first visible
+   frame, so there is nowhere else to read its height. */
+.bench {
+  position: absolute;
+  top: 0;
+  left: -300vw;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------- rail */
+
+#rail {
+  position: relative;
+  min-width: 0;
+  border-left: 1px solid var(--c-border);
+  background: var(--c-surface);
+  overflow: hidden;
+}
+
+.rail__canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.rail__scroller {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-width: 0;
+}
+
+.rail__list {
+  list-style: none;
+  margin: 0;
+  padding: 0.6rem 0.5rem 2rem;
+}
+
+.rail__section {
+  padding: 0.9rem 0.45rem 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--c-muted-fg);
+  border-bottom: 1px solid var(--c-border);
+  margin-bottom: 0.35rem;
+}
+
+.rail__item {
+  margin: 0;
+}
+
+.rail__button {
+  display: grid;
+  grid-template-columns: 3.4rem auto;
+  grid-template-rows: auto auto;
+  column-gap: 0.55rem;
+  align-items: center;
+  width: 100%;
+  padding: 0.4rem 0.45rem;
+  background: transparent;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 4px;
+  text-align: left;
+  color: var(--c-muted-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.rail__button:hover {
+  background: color-mix(in srgb, var(--c-fg) 6%, transparent);
+  color: var(--c-fg);
+}
+
+.rail__button.is-active {
+  border-left-color: var(--c-accent);
+  background: color-mix(in srgb, var(--c-fg) 8%, transparent);
+  color: var(--c-fg);
+}
+
+.rail__button.is-active .rail__label {
+  font-weight: 600;
+}
+
+/* The WebGL miniature draws into this box; the SVG beneath is the fallback. */
+.rail__thumb {
+  grid-row: 1 / span 2;
+  display: block;
+  width: 3.4rem;
+  height: 2.1rem;
+}
+
+.rail--webgl .rail__thumb-svg {
+  display: none;
+}
+
+.rail__thumb-svg {
+  width: 100%;
+  height: 100%;
+}
+
+.rail__thumb-mark {
+  fill: var(--c-muted-fg);
+  stroke: var(--c-muted-fg);
+  opacity: 0.75;
+}
+
+.rail__thumb-faint {
+  fill: var(--c-border-strong);
+  stroke: var(--c-border-strong);
+  opacity: 0.6;
+}
+
+.rail__button:hover .rail__thumb-mark,
+.rail__button.is-active .rail__thumb-mark {
+  fill: var(--c-accent);
+  stroke: var(--c-accent);
+  opacity: 1;
+}
+
+.rail__number {
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  opacity: 0.75;
+}
+
+.rail__label {
+  font-size: 0.74rem;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ------------------------------------------------------------------ notes */
+
+.notes {
+  border-top: 1px solid var(--c-border);
+  background: var(--c-panel);
+  padding: 0.8rem 1.25rem 1rem;
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.notes h2 {
+  margin: 0 0 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--c-muted-fg);
+}
+
+.notes p {
+  margin: 0;
+  max-width: 60ch;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--c-fg);
+}
+
+/* ========================================================= type in the space */
+
+/* `--fade` is written per frame from the group's true distance to the camera.
+   It must never become `opacity` on the group root: a grouping property drops
+   the element out of the preserve-3d context and the browser falls back to DOM
+   paint order, showing far copy straight through near copy. The inner wrapper
+   carries it instead. */
+.tg {
+  --fade: 1;
+  color: var(--c-fg);
+  font-family: var(--font-sans);
+  user-select: text !important;
+}
+
+.tg__inner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.95em;
+  opacity: var(--fade);
+}
+
+/* The scrim. Not a card: a soft darkening that holds contrast where type sits
+   over the corpus, with no edge of its own. */
+.tg__inner::before {
+  content: '';
+  position: absolute;
+  inset: -1.5em -2.4em;
+  background: radial-gradient(
+    ellipse at 42% 50%,
+    color-mix(in srgb, var(--c-ground) 92%, transparent) 0%,
+    color-mix(in srgb, var(--c-ground) 68%, transparent) 46%,
+    transparent 76%
+  );
+  pointer-events: none;
+  z-index: -1;
+}
+
+.tg--quiet .tg__inner::before {
+  opacity: 0.4;
+}
+
+/* Citation numerals attached to the surfaced shards. */
+.marker {
+  --fade: 1;
+  color: var(--c-accent);
+  opacity: var(--fade);
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  text-shadow: 0 0 0.6em var(--c-ground);
+}
+
+/* --------------------------------------------------------------- the copy */
+
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4em;
+}
+
+.eyebrow {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: calc(var(--size-eyebrow) * 1em);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--c-accent);
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: calc(var(--size-title) * 1em);
+  line-height: 1.06;
+  letter-spacing: -0.014em;
+  text-wrap: balance;
+  text-shadow: 0 0.04em 0.5em color-mix(in srgb, var(--c-ground) 80%, transparent);
+}
+
+.title--large {
+  font-size: calc(var(--size-title-large) * 1em);
+}
+
+.title--huge {
+  font-size: calc(var(--size-title-huge) * 1em);
+  letter-spacing: -0.03em;
+  line-height: 0.98;
+}
+
+.subtitle {
+  margin: 0;
+  font-size: calc(var(--size-subtitle) * 1em);
+  line-height: 1.3;
+  color: var(--c-muted-fg);
+}
+
+.lede {
+  margin: 0;
+  font-size: calc(var(--size-body) * 1em);
+  line-height: 1.52;
+  color: var(--c-fg);
+}
+
+.footnote {
+  margin: 0;
+  font-size: calc(var(--size-footnote) * 1em);
+  color: var(--c-muted-fg);
+  font-family: var(--font-mono);
+  letter-spacing: 0.02em;
+}
+
+.callout {
+  margin: 0;
+  padding: 0.1em 0 0.1em 1.1em;
+  font-size: calc(var(--size-body) * 0.98em);
+  line-height: 1.5;
+  color: var(--c-fg);
+  border-left: 2px solid var(--c-accent);
+}
+
+/* Lists */
+
+.bullets,
+.steps,
+.roadmap {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75em;
+}
+
+.bullets li,
+.roadmap li {
+  position: relative;
+  padding-left: 1.6em;
+  font-size: calc(var(--size-bullet) * 1em);
+  line-height: 1.45;
+}
+
+.bullets li::before {
+  content: '';
+  position: absolute;
+  left: 0.1em;
+  top: 0.66em;
+  width: 0.7em;
+  height: 1px;
+  background: var(--c-accent);
+}
+
+.roadmap {
+  counter-reset: item var(--start, 0);
+  gap: 0.55em;
+}
+
+.roadmap li::before {
+  counter-increment: item;
+  content: counter(item, decimal-leading-zero);
+  position: absolute;
+  left: 0;
+  top: 0.22em;
+  font-family: var(--font-mono);
+  font-size: calc(var(--size-meta) * 1em);
+  color: var(--c-accent);
+}
+
+/* A single bullet standing on its own in space: no marker, a leading rule. */
+.bullet-line {
+  margin: 0;
+  padding-left: 1.1em;
+  font-size: calc(var(--size-bullet) * 1.08em);
+  line-height: 1.4;
+  border-left: 1px solid var(--c-accent);
+  text-shadow: 0 0.04em 0.5em color-mix(in srgb, var(--c-ground) 80%, transparent);
+}
+
+.steps {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 0.5em;
+  align-items: center;
+}
+
+.steps li {
+  padding: 0.35em 0.75em;
+  font-size: calc(var(--size-meta) * 1.05em);
+  letter-spacing: 0.06em;
+  color: var(--c-muted-fg);
+  border: 1px solid var(--c-border);
+  border-radius: 3px;
+}
+
+/* A roadmap item standing at its own station in the corridor. */
+.station {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 0.8em;
+}
+
+.station__number {
+  margin: 0;
+  font-size: calc(var(--size-meta) * 1.1em);
+  color: var(--c-accent);
+  letter-spacing: 0.08em;
+}
+
+.station__text {
+  margin: 0;
+  font-size: calc(var(--size-bullet) * 1em);
+  line-height: 1.38;
+  text-shadow: 0 0.04em 0.5em color-mix(in srgb, var(--c-ground) 80%, transparent);
+}
+
+/* Columns */
+
+.columns {
+  display: grid;
+  gap: 1.4em;
+  align-items: start;
+}
+
+.columns--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.columns--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+  min-width: 0;
+}
+
+/* Carded columns keep a hairline in the world, because three volumes standing
+   apart need their captions visibly bound to them. */
+.column--carded {
+  padding: 0 0 0 0.9em;
+  border-left: 1px solid var(--c-border-strong);
+}
+
+.column__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: calc(var(--size-subtitle) * 1em);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.column__meta {
+  margin: 0;
+  font-size: calc(var(--size-meta) * 1em);
+  letter-spacing: 0.04em;
+  color: var(--c-accent);
+}
+
+.column .bullets {
+  gap: 0.5em;
+}
+
+.column .bullets li {
+  padding-left: 1.2em;
+  font-size: calc(var(--size-bullet) * 0.98em);
+}
+
+/* Figures */
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(var(--stat-columns, 3), minmax(0, 1fr));
+  gap: 1em 1.6em;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2em;
+  min-width: 0;
+}
+
+.stat__value {
+  margin: 0;
+  font-size: calc(var(--size-stat) * 1em);
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  color: var(--c-fg);
+  text-shadow: 0 0.04em 0.5em color-mix(in srgb, var(--c-ground) 80%, transparent);
+}
+
+.stat__label {
+  margin: 0;
+  font-size: calc(var(--size-meta) * 1em);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--c-muted-fg);
+}
+
+.stat__detail {
+  margin: 0;
+  font-size: calc(var(--size-footnote) * 1em);
+  color: var(--c-muted-fg);
+}
+
+.meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: auto auto;
+  grid-auto-flow: column;
+  gap: 0.35em 1.4em;
+  margin: 0;
+  padding-top: 0.9em;
+  border-top: 1px solid var(--c-border);
+}
+
+.meta-grid dt {
+  font-size: calc(var(--size-meta) * 1em);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--c-muted-fg);
+}
+
+.meta-grid dd {
+  margin: 0.1em 0 0;
+  font-size: calc(var(--size-subtitle) * 1em);
+  color: var(--c-fg);
+}
+
+/* Chart */
+
+.chart {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5em;
+  flex: 0 0 auto;
+}
+
+.chart__svg {
+  width: 100%;
+  height: auto;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.chart__track {
+  fill: var(--c-panel-raised);
+}
+
+.chart__bar {
+  fill: var(--c-accent);
+  fill-opacity: 0.85;
+}
+
+.chart__label {
+  fill: var(--c-fg);
+  font-family: var(--font-sans);
+  font-size: 26px;
+}
+
+.chart__value {
+  fill: var(--c-fg);
+  font-family: var(--font-mono);
+  font-size: 26px;
+}
+
+.chart__note {
+  fill: var(--c-muted-fg);
+  font-family: var(--font-mono);
+  font-size: 22px;
+}
+
+.chart__caption {
+  font-size: calc(var(--size-footnote) * 1em);
+  color: var(--c-muted-fg);
+}
+
+.chart__unit,
+.chart__source {
+  font-family: var(--font-mono);
+}
+
+.chart__source::before {
+  content: ' · ';
+}
+
+.chart__table {
+  display: none;
+}
+
+/* The schematic belongs to the document, never to the world. */
+.schematic-figure {
+  display: none;
+}
+
+/* ------------------------------------------------- narrow-viewport layout */
+
+#stage.is-narrow .columns--2,
+#stage.is-narrow .columns--3 {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9em;
+}
+
+#stage.is-narrow .stats {
+  grid-template-columns: repeat(min(var(--stat-columns, 2), 2), minmax(0, 1fr));
+}
+
+#stage.is-narrow .meta-grid {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: none;
+  grid-auto-flow: row;
+}
+
+#stage.is-narrow .steps {
+  gap: 0.35em;
+}
+
+/* ============================================== semantic / fallback deck */
+
+#deck {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.no-webgl #deck {
+  position: static;
+  width: auto;
+  height: auto;
+  clip: auto;
+  clip-path: none;
+  white-space: normal;
+  overflow-y: auto;
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.no-webgl #stage {
+  display: none;
+}
+
+.no-webgl #deck .slide {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  background: var(--c-panel);
+  border: 1px solid var(--c-border);
+  border-radius: 12px;
+  padding: 2rem;
+  font-size: 15px;
+  flex: 0 0 auto;
+  max-width: 62rem;
+  scroll-margin-top: 1rem;
+}
+
+.no-webgl #deck .slide__body {
+  display: flex;
+  flex-direction: column;
+  gap: 1em;
+}
+
+.no-webgl #deck .slide.is-current {
+  border-color: var(--c-accent);
+}
+
+.no-webgl #deck .slide__index {
+  margin: 0;
+  align-self: flex-end;
+  font-size: calc(var(--size-footnote) * 1em);
+  color: var(--c-muted-fg);
+}
+
+.no-webgl #deck .tg__inner::before {
+  display: none;
+}
+
+/* The schematic is how a geometric beat reads without the world. */
+.no-webgl #deck .schematic-figure,
+.no-webgl #deck .chart__table {
+  display: block;
+}
+
+.no-webgl #deck .schematic-figure {
+  margin: 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--c-border);
+}
+
+.no-webgl #deck .schematic {
+  width: 100%;
+  max-width: 22rem;
+  height: auto;
+}
+
+.no-webgl #deck .schematic-figure figcaption {
+  margin-top: 0.5rem;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--c-muted-fg);
+  max-width: 54ch;
+}
+
+.no-webgl #deck .sch-line {
+  fill: none;
+  stroke: var(--c-border-strong);
+  stroke-width: 1.1;
+}
+
+.no-webgl #deck .sch-faint {
+  fill: var(--c-border);
+  stroke: var(--c-border);
+  stroke-width: 1;
+}
+
+.no-webgl #deck .sch-fill-line {
+  fill: none;
+  stroke: var(--c-accent);
+  stroke-width: 1.3;
+}
+
+.no-webgl #deck .sch-fill {
+  fill: var(--c-accent);
+  stroke: var(--c-accent);
+  stroke-width: 1.2;
+}
+
+.no-webgl #deck .sch-text {
+  fill: var(--c-muted-fg);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  stroke: none;
+}
+
+.no-webgl #deck .chart__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  margin-top: 0.75rem;
+}
+
+.no-webgl #deck .chart__table th,
+.no-webgl #deck .chart__table td {
+  text-align: left;
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid var(--c-border);
+}
+
+/* --------------------------------------------------------- reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ------------------------------------------------------------- responsive */
+
+@media (max-width: 900px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  #rail {
+    border-left: 0;
+    border-top: 1px solid var(--c-border);
+    height: 5.6rem;
+  }
+
+  .rail__scroller {
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .rail__list {
+    display: flex;
+    gap: 0.4rem;
+    padding: 0.5rem;
+  }
+
+  .rail__section {
+    display: none;
+  }
+
+  .rail__button {
+    grid-template-columns: 3.4rem;
+    grid-template-rows: auto auto;
+    width: 6.2rem;
+    flex: 0 0 auto;
+    border-left: 0;
+    border-bottom: 2px solid transparent;
+  }
+
+  .rail__button.is-active {
+    border-bottom-color: var(--c-accent);
+  }
+
+  .rail__thumb {
+    grid-row: 1;
+  }
+
+  .rail__label {
+    grid-column: 1;
+    -webkit-line-clamp: 1;
+    font-size: 0.64rem;
+  }
+
+  .rail__number {
+    display: none;
+  }
+
+  .topbar__meta {
+    display: none;
+  }
+}
+
+@media (max-width: 620px) {
+  .topbar {
+    gap: 0.6rem;
+    padding: 0.6rem 0.8rem;
+  }
+
+  .counter {
+    min-width: 3.6rem;
+  }
+}

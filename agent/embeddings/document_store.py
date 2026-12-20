@@ -13,6 +13,7 @@ depended on which import ran first.
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -90,3 +91,29 @@ def retrieve_document(document_id: str) -> str:
     have to know the layout to fetch something this module wrote."""
     response = _client().get_object(Bucket=_bucket(), Key=key_for(document_id))
     return response["Body"].read().decode("utf-8", errors="replace")
+
+
+def retrieve_many_documents(document_ids: list[str]) -> dict[str, str]:
+    """Retrieve multiple documents concurrently."""
+    documents = {}
+
+    with ThreadPoolExecutor(max_workers=10) as executor:
+        futures = {
+            executor.submit(retrieve_document, document_id): document_id
+            for document_id in document_ids
+        }
+
+        for future in as_completed(futures):
+            document_id = futures[future]
+
+            try:
+                documents[document_id] = future.result()
+            except Exception:
+                # Broad on purpose: one unreadable object must not sink the batch. The
+                # caller sees the empty string and is expected to say so rather than
+                # pretend the document was read.
+                logger.exception("Failed to retrieve document %s", document_id)
+                documents[document_id] = ""
+
+    return documents
+

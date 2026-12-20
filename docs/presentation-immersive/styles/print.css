@@ -1,0 +1,354 @@
+/* =============================================================================
+   Print / PDF export
+   -----------------------------------------------------------------------------
+   The printed document is the flat fallback: you cannot travel through a page.
+   It is built from the same content builders as the world, so every title, line
+   of copy, figure and chart label survives and the text stays selectable.
+
+   Beats that carry their meaning as geometry print their object as a line
+   schematic with a sentence describing it, set beside the copy. Light pages,
+   dark type, one restrained accent, charts still vector — so it reads when it
+   comes off a grayscale printer.
+   ========================================================================== */
+
+#print-doc {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 11mm 13mm;
+  }
+
+  html,
+  body {
+    height: auto;
+    overflow: visible;
+    background: var(--print-page-background);
+    color: var(--print-ink);
+  }
+
+  #app,
+  .topbar,
+  .workspace,
+  #stage,
+  #rail,
+  .notes,
+  #deck {
+    display: none !important;
+  }
+
+  #print-doc {
+    display: block;
+  }
+
+  .print-slide {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    break-after: page;
+    page-break-after: always;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    height: 167mm;
+    overflow: hidden;
+  }
+
+  .print-slide:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .print-slide__inner {
+    flex: 1;
+    min-height: 0;
+    font-size: 12.5pt;
+  }
+
+  /* The slide becomes a two-column page: copy, then the object's schematic. */
+  .print-slide .slide {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: 7mm;
+    row-gap: 2.5mm;
+    height: 100%;
+    color: var(--print-ink);
+  }
+
+  .print-slide .head {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 1mm;
+    padding-bottom: 2mm;
+    border-bottom: 0.4pt solid var(--print-rule);
+  }
+
+  .print-slide .slide__body {
+    grid-column: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2.4mm;
+    min-height: 0;
+  }
+
+  .print-slide .schematic-figure {
+    grid-column: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 2mm;
+    margin: 0;
+    align-self: start;
+  }
+
+  .print-slide .schematic {
+    width: 100%;
+    height: auto;
+    max-height: 48mm;
+  }
+
+  .print-slide .schematic-figure figcaption {
+    font-size: 8pt;
+    line-height: 1.42;
+    color: var(--print-muted-ink);
+  }
+
+  .print-slide .sch-line {
+    fill: none;
+    stroke: var(--print-muted-ink);
+    stroke-width: 1.1;
+  }
+
+  .print-slide .sch-faint {
+    fill: var(--print-rule);
+    stroke: var(--print-rule);
+    stroke-width: 1;
+  }
+
+  .print-slide .sch-fill-line {
+    fill: none;
+    stroke: var(--print-accent);
+    stroke-width: 1.3;
+  }
+
+  .print-slide .sch-fill {
+    fill: var(--print-accent);
+    stroke: var(--print-accent);
+    stroke-width: 1.2;
+  }
+
+  .print-slide .sch-text {
+    fill: var(--print-muted-ink);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    stroke: none;
+  }
+
+  /* Type */
+
+  .print-slide .eyebrow {
+    color: var(--print-accent);
+  }
+
+  .print-slide .title,
+  .print-slide .column__title,
+  .print-slide .stat__value,
+  .print-slide .meta-grid dd,
+  .print-slide .lede,
+  .print-slide .bullets li,
+  .print-slide .roadmap li,
+  .print-slide .station__text {
+    color: var(--print-ink);
+    text-shadow: none;
+  }
+
+  .print-slide .title {
+    font-size: calc(var(--size-title) * 0.82em);
+  }
+
+  .print-slide .title--large,
+  .print-slide .title--huge {
+    font-size: calc(var(--size-title-large) * 0.78em);
+  }
+
+  .print-slide .subtitle,
+  .print-slide .footnote,
+  .print-slide .stat__label,
+  .print-slide .stat__detail,
+  .print-slide .meta-grid dt,
+  .print-slide .chart__caption,
+  .print-slide .steps li {
+    color: var(--print-muted-ink);
+  }
+
+  .print-slide .column__meta,
+  .print-slide .station__number,
+  .print-slide .roadmap li::before {
+    color: var(--print-accent);
+  }
+
+  .print-slide .column--carded {
+    border-left-color: var(--print-rule);
+  }
+
+  .print-slide .steps li {
+    border-color: var(--print-rule);
+    background: var(--print-accent-wash);
+  }
+
+  .print-slide .callout {
+    padding: 1.5mm 0 1.5mm 2.5mm;
+    background: var(--print-accent-wash);
+    border-left-color: var(--print-accent);
+    color: var(--print-ink);
+  }
+
+  .print-slide .bullets li::before,
+  .print-slide .bullet-line {
+    background: var(--print-accent);
+  }
+
+  .print-slide .bullet-line {
+    background: transparent;
+    border-left-color: var(--print-accent);
+    color: var(--print-ink);
+  }
+
+  .print-slide .meta-grid {
+    border-top: 0.4pt solid var(--print-rule);
+  }
+
+  .print-slide .slide__index {
+    display: none;
+  }
+
+  /* Charts stay vector and keep their labels as text. */
+  .print-slide .chart__svg {
+    max-height: 52mm;
+  }
+
+  .print-slide .chart__bar {
+    fill: var(--print-accent);
+    fill-opacity: 1;
+  }
+
+  .print-slide .chart__track {
+    fill: var(--print-accent-wash);
+  }
+
+  .print-slide .chart__label,
+  .print-slide .chart__value {
+    fill: var(--print-ink);
+  }
+
+  .print-slide .chart__note {
+    fill: var(--print-muted-ink);
+  }
+
+  /* The data table backs the chart up in grayscale and for screen readers. */
+  .print-slide .chart__table {
+    display: table;
+    width: 100%;
+    margin-top: 2mm;
+    border-collapse: collapse;
+    font-size: 8.5pt;
+  }
+
+  .print-slide .chart__table caption {
+    text-align: left;
+    padding-bottom: 1.5mm;
+    color: var(--print-muted-ink);
+  }
+
+  .print-slide .chart__table th,
+  .print-slide .chart__table td {
+    text-align: left;
+    padding: 1mm 2mm;
+    border-bottom: 0.4pt solid var(--print-rule);
+  }
+
+  .print-notes {
+    margin-top: 3mm;
+    padding-top: 2mm;
+    border-top: 0.4pt solid var(--print-rule);
+  }
+
+  .print-notes h3 {
+    margin: 0 0 1mm;
+    font-family: var(--font-mono);
+    font-size: 7.5pt;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--print-muted-ink);
+  }
+
+  .print-notes p {
+    margin: 0;
+    font-size: 8.5pt;
+    line-height: 1.4;
+    color: var(--print-ink);
+  }
+
+  .print-slide__foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 6mm;
+    margin-top: 2.5mm;
+    padding-top: 1.8mm;
+    border-top: 0.4pt solid var(--print-rule);
+    font-size: 8pt;
+    color: var(--print-muted-ink);
+  }
+
+  /* Handout: two beats to a page. */
+  .print-doc--handout .print-slide {
+    height: 79mm;
+    break-after: auto;
+    page-break-after: auto;
+    padding-bottom: 3mm;
+  }
+
+  .print-doc--handout .print-slide:nth-child(even) {
+    break-after: page;
+    page-break-after: always;
+    border-bottom: 0;
+  }
+
+  .print-doc--handout .print-slide:nth-child(odd) {
+    border-bottom: 0.4pt solid var(--print-rule);
+  }
+
+  .print-doc--handout .print-slide__inner {
+    font-size: 8pt;
+  }
+
+  .print-doc--handout .chart__svg {
+    max-height: 26mm;
+  }
+
+  .print-doc--handout .schematic {
+    max-height: 24mm;
+  }
+
+  /* A handout page is a third of the height, so the belt-and-braces duplicates
+     come off: the chart's backing table repeats numbers the bars already carry,
+     and the schematic caption repeats the beat's own copy. */
+  .print-doc--handout .chart__table,
+  .print-doc--handout .schematic-figure figcaption {
+    display: none;
+  }
+
+  .print-doc--handout .callout {
+    padding: 1mm 0 1mm 2mm;
+  }
+
+  .print-doc--handout .slide {
+    row-gap: 1.5mm;
+  }
+
+  .print-doc--handout .slide__body {
+    gap: 1.6mm;
+  }
+}

@@ -1,0 +1,91 @@
+# The front door. One hostname serves the app, the API and the three decks.
+#
+# Everything is same-origin by design. The browser talks to https://<host>/api/…,
+# which means the session cookie is first-party and CORS never enters into it —
+# the single most common way a working local build breaks once it is deployed.
+#
+# Caddy obtains and renews its own TLS certificate. Nothing else to run.
+
+# No global options block on purpose. `email {$ACME_EMAIL}` looks tempting here,
+# but Caddy substitutes env placeholders before parsing: with ACME_EMAIL unset the
+# line becomes a bare `email` and Caddy refuses to start on a wrong argument count.
+# To register a contact address with Let's Encrypt, hard-code it:
+#
+#   {
+#   	email you@example.com
+#   }
+
+{$SITE_ADDRESS} {
+	# --- API -----------------------------------------------------------------
+	#
+	# First, so it wins over the SPA catch-all below.
+	#
+	# Deliberately NOT compressed. Chat answers stream as server-sent events, and
+	# a compressor that buffers to fill a block holds the whole answer back until
+	# it finishes — the stream still arrives, just all at once at the end, which
+	# reads as "streaming is broken". The backend already sets `no-transform` for
+	# this reason; not encoding here means not relying on that being honoured.
+	handle /api/* {
+		reverse_proxy backend:3000 {
+			# -1 writes every chunk through as it arrives, with no buffering.
+			# Caddy does this by itself for `text/event-stream`; saying it here
+			# means not depending on the content type being right.
+			flush_interval -1
+		}
+		# No timeout settings needed: Caddy ships with no read/write deadline on
+		# proxied responses, so an answer that streams for several minutes is
+		# already safe. (`read_timeout` is not a reverse_proxy option — it belongs
+		# to the global `servers` block — and putting it here fails to parse.)
+	}
+
+	# --- The three decks -----------------------------------------------------
+	#
+	# Static files straight off disk, mounted read-only from ./docs. Updating a
+	# deck is a `git pull` — no image rebuild.
+	redir /decks/v1 /decks/v1/ 308
+	redir /decks/v2 /decks/v2/ 308
+	redir /decks/v3 /decks/v3/ 308
+
+	handle_path /decks/v1/* {
+		root * /srv/decks/presentation
+		encode zstd gzip
+		file_server
+	}
+
+	handle_path /decks/v2/* {
+		root * /srv/decks/presentation-immersive
+		encode zstd gzip
+		file_server
+	}
+
+	handle_path /decks/v3/* {
+		root * /srv/decks/presentation-open
+		encode zstd gzip
+		file_server
+	}
+
+	# --- The app ------------------------------------------------------------
+	#
+	# Catch-all. nginx inside the frontend image does the SPA fallback, so a deep
+	# link like /reports/abc123 returns index.html rather than a 404.
+	handle {
+		encode zstd gzip
+		reverse_proxy frontend:80
+	}
+
+	# Shared reports are the one thing here that gets sent to people outside the
+	# firm, so the headers that cost nothing are set.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 20mb
+			roll_keep 5
+		}
+	}
+}

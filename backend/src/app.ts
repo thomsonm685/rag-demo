@@ -14,6 +14,7 @@ import chatRoutes from './routes/chat.js';
 import conversationRoutes from './routes/conversations.js';
 import corpusRoutes from './routes/corpus.js';
 import documentRoutes from './routes/documents.js';
+import { reportRoutes, shareRoutes } from './routes/reports.js';
 import userRoutes from './routes/user.js';
 
 export function createApp(): Express {
@@ -67,6 +68,11 @@ export function createApp(): Express {
   app.use('/api/chat', chatRoutes);
   app.use('/api/conversations', conversationRoutes);
   app.use('/api/documents', documentRoutes);
+  app.use('/api/reports', reportRoutes);
+  // Public, and the only route that serves owned content without a session: a report
+  // link is meant for someone with no account. The passcode is the second factor and
+  // the unlock attempt is rate-limited inside the router.
+  app.use('/api/share', shareRoutes);
   // Public: /overview shows the size of the corpus to someone with no account. Counts
   // and tickers only — no filing content and nothing owner-scoped.
   app.use('/api/corpus', corpusRoutes);

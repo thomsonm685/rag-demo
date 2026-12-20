@@ -9,6 +9,7 @@ import {
   type IndexedDocument,
 } from '@/lib/api.ts';
 import { viewerDocumentId, viewerPath } from '@/lib/documents.ts';
+import { Sheets } from '@/components/Sheets.tsx';
 import { cn } from '@/lib/utils.ts';
 
 function formatSize(bytes: number | null | undefined): string {
@@ -69,7 +70,6 @@ export function FilingsPage() {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const mark = useRef<HTMLElement>(null);
   const picker = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async () => {
@@ -106,11 +106,6 @@ export function FilingsPage() {
       cancelled = true;
     };
   }, [documentId]);
-
-  // Bring the cited passage into view once the document has painted.
-  useEffect(() => {
-    if (open && quote) mark.current?.scrollIntoView({ block: 'center' });
-  }, [open, quote]);
 
   const [dragging, setDragging] = useState(false);
   const [query, setQuery] = useState('');
@@ -306,7 +301,9 @@ export function FilingsPage() {
         )}
       </div>
 
-      <div className="min-w-0 flex-1 overflow-y-auto">
+      {/* The reading surface. A ground tone behind the sheets is what makes them read
+          as paper on a desk rather than panels in an app. */}
+      <div className="min-w-0 flex-1 overflow-y-auto bg-bg">
         {error && <p className="measure px-8 py-6 text-sm text-destructive">{error}</p>}
 
         {!open && !error && (
@@ -317,8 +314,10 @@ export function FilingsPage() {
         )}
 
         {open && (
-          <article className="px-8 py-6">
-            <header className="mb-6 border-b border-border pb-4">
+          <div className="px-8 py-6">
+            {/* Sticky, so the filing's identity stays with you however far down you read
+                — a page of monospace with no header could be any company. */}
+            <header className="sticky top-0 z-10 -mx-8 mb-2 border-b border-border bg-bg px-8 pb-4 pt-2">
               <h1 className="text-xl">{open.company ?? open.filename ?? open.documentId}</h1>
               <p className="mt-1 flex flex-wrap gap-x-5 font-mono text-xs text-muted-foreground">
                 <span className="text-foreground">{open.ticker ?? '—'}</span>
@@ -344,28 +343,13 @@ export function FilingsPage() {
             </header>
 
             {open.text ? (
-              <pre className="whitespace-pre-wrap break-words font-mono text-[0.8125rem] leading-relaxed text-muted-foreground">
-                {located ? (
-                  <>
-                    {located.before}
-                    <mark
-                      ref={mark}
-                      className="bg-accent text-foreground outline outline-1 outline-primary"
-                    >
-                      {located.hit}
-                    </mark>
-                    {located.after}
-                  </>
-                ) : (
-                  open.text
-                )}
-              </pre>
+              <Sheets text={open.text} marked={located} />
             ) : (
               <p className="text-sm text-muted-foreground">
                 This filing was indexed before its text was kept. Re-upload it to read it here.
               </p>
             )}
-          </article>
+          </div>
         )}
       </div>
     </div>

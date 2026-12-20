@@ -12,3 +12,8 @@ agent/**/__pycache__
 
 # Claude Code local harness settings
 .claude
+
+# Vendored Three.js build — upstream source, left byte-for-byte
+docs/presentation/vendor
+docs/presentation-immersive/vendor
+docs/presentation-open/vendor

@@ -25,6 +25,8 @@ export const authClient = createAuthClient({
         firstName: { type: 'string', required: false },
         lastName: { type: 'string', required: false },
         themePreference: { type: 'string', required: false },
+        defaultDepth: { type: 'string', required: false },
+        defaultReferences: { type: 'number', required: false },
       },
     }),
   ],

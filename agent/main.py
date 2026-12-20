@@ -2,6 +2,8 @@
 
     GET  /health   liveness (unauthenticated — container probes need it)
     POST /chat     ask the agent a question; returns the answer and its citations
+    POST /chat/stream  the same, narrated as server-sent events
+    POST /report   write a self-contained HTML report over named filings
     POST /search   raw retrieval, no model call
     POST /upload   ingest one document into the vector store
 
@@ -19,9 +21,11 @@ Everything except /health requires a signature from the Node backend. See auth.p
 from __future__ import annotations
 
 import logging
+from typing import Literal
 
 import uvicorn
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 import config
@@ -55,6 +59,17 @@ class ChatRequest(BaseModel):
         None, description="Full conversation history, oldest first."
     )
     thread_id: str | None = Field(None, description="Opaque client-supplied conversation id.")
+    depth: Literal["brief", "standard", "deep"] = Field(
+        "standard",
+        description="How hard to look and how much to write. Brief is one search and "
+        "~200 words; deep is four or more searches and 1000+.",
+    )
+    references: int = Field(
+        10,
+        ge=1,
+        le=50,
+        description="Passages each search returns. The model does not get to override it.",
+    )
 
     def to_messages(self) -> list[dict[str, str]]:
         if self.messages:
@@ -62,6 +77,54 @@ class ChatRequest(BaseModel):
         if self.message:
             return [{"role": "user", "content": self.message}]
         raise ValueError("Provide either `message` or `messages`.")
+
+
+class ReportRequest(BaseModel):
+    """What to write about, and from which filings."""
+
+    message: str | None = Field(None, min_length=1, description="The report request.")
+    messages: list[Message] | None = Field(
+        None, description="Conversation the report should draw on, oldest first."
+    )
+    document_ids: list[str] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Filings the agent may fetch in full. Usually the document_ids from "
+        "the citations of the answers being written up.",
+    )
+    depth: Literal["brief", "standard", "deep"] = Field("standard")
+
+    def to_messages(self) -> list[dict[str, str]]:
+        if self.messages:
+            turns = [m.model_dump() for m in self.messages]
+        elif self.message:
+            turns = [{"role": "user", "content": self.message}]
+        else:
+            raise ValueError("Provide either `message` or `messages`.")
+
+        # The ids ride in as a final user turn rather than in the system prompt: the
+        # prompt is cached per depth, and a per-request id list would bust that cache on
+        # every call.
+        if self.document_ids:
+            turns.append(
+                {
+                    "role": "user",
+                    "content": "Document references available to fetch:\n"
+                    + "\n".join(self.document_ids),
+                }
+            )
+        return turns
+
+
+class ReportResponse(BaseModel):
+    """The report, and nothing else.
+
+    No id: the agent is stateless and does not own identity. The backend persists the
+    report and assigns it one, which is also what makes the id meaningful — it addresses
+    a stored row, not a run that has already finished.
+    """
+
+    html: str
 
 
 class Citation(BaseModel):
@@ -125,6 +188,30 @@ def text_of(content: object) -> str:
     return str(content)
 
 
+def unfence(text: str) -> str:
+    """Strip a markdown code fence the model wrapped its document in.
+
+    Asked for HTML, a chat model frequently answers with ```html ... ``` — it is
+    answering a message rather than writing a file. The fence then renders as literal
+    text at the top of the report.
+
+    Stripped here rather than in the browser so every consumer of /report gets a clean
+    document, and so the fix is next to the model that causes it.
+    """
+    body = text.strip()
+    if not body.startswith("```"):
+        return body
+
+    # Drop the opening fence and its language tag, then the closing one if present.
+    first_newline = body.find("\n")
+    if first_newline == -1:
+        return body
+    body = body[first_newline + 1 :]
+    if body.rstrip().endswith("```"):
+        body = body.rstrip()[: -len("```")]
+    return body.strip()
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "healthy"}
@@ -146,13 +233,71 @@ def chat(request: ChatRequest) -> ChatResponse:
     # The tool records what it retrieved; reading it back is how the answer and its
     # references arrive together, which is the whole point of the product.
     rag.start_capture()
-    result = get_agent().invoke({"messages": messages})
+    result = get_agent(request.depth).invoke(
+        {"messages": messages},
+        # The caller's passage count, carried to rag_search by LangGraph's runtime rather
+        # than offered to the model as a tool argument it could ignore or inflate.
+        context=rag.SearchContext(references=request.references),
+    )
 
     return ChatResponse(
         response=text_of(result["messages"][-1].content),
         citations=[Citation(**c) for c in rag.captured()],
         thread_id=request.thread_id,
     )
+
+@app.post("/chat/stream", dependencies=signed)
+async def chat_stream(request: ChatRequest) -> StreamingResponse:
+    """The same question as /chat, narrated as it happens. See streaming.py.
+
+    A separate route rather than content negotiation on /chat: the signature binds to the
+    path, so this signs itself with no change on either side, /chat keeps its response
+    model and its tests, and one function cannot be both sync and async.
+    """
+    try:
+        messages = request.to_messages()
+    except ValueError as err:
+        # Raised before the first frame, so this is still an ordinary 422 with a JSON body.
+        raise HTTPException(status_code=422, detail=str(err)) from err
+
+    from streaming import chat_events
+
+    return StreamingResponse(
+        chat_events(
+            messages,
+            depth=request.depth,
+            references=request.references,
+            thread_id=request.thread_id,
+        ),
+        media_type="text/event-stream",
+        headers={
+            # no-transform stops anything in the path from buffering to compress; the
+            # Node backend's compression middleware honours it specifically.
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
+
+
+@app.post("/report", response_model=ReportResponse, dependencies=signed)
+def report(request: ReportRequest) -> ReportResponse:
+    """Write a report as a self-contained HTML document.
+
+    Unlike /chat this returns no citations: the report carries its own sources inline,
+    because it is meant to be read away from the app that produced it.
+    """
+    try:
+        messages = request.to_messages()
+    except ValueError as err:
+        raise HTTPException(status_code=422, detail=str(err)) from err
+
+    from agents.report_agent.main import get_agent
+
+    result = get_agent(request.depth).invoke({"messages": messages})
+
+    return ReportResponse(html=unfence(text_of(result["messages"][-1].content)))
+
 
 
 @app.post("/search", dependencies=signed)

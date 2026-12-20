@@ -9,7 +9,11 @@ requires-python = ">=3.13"
 dependencies = [
     # Agent harness
     "deepagents>=0.7.53",
+    # Both providers, so AGENT_MODEL can name either without a reinstall. They are small
+    # SDK wrappers — the cost of carrying the unused one is far less than a deployment
+    # that cannot switch provider without rebuilding the image.
     "langchain-anthropic>=1.9.1",
+    "langchain-openai>=1.0.0",
     # API
     "fastapi>=0.120.0",
     "uvicorn[standard]>=0.40.0",
@@ -59,3 +63,12 @@ exclude = [".venv"]
 # B008 flags function calls in parameter defaults, but `File(...)` / `Form(...)` in the
 # signature is exactly how FastAPI declares multipart parameters — the idiom is correct.
 "main.py" = ["B008"]
+
+[tool.pytest.ini_options]
+# The tests import `main`, `config` and `tools.*` — modules that live at the
+# project root rather than in an installed package. `uv run pytest` does not put
+# the root on sys.path, so without this every test file fails to collect with
+# "No module named 'main'"; `python -m pytest` happened to work because it adds
+# the working directory. This makes both spellings behave the same.
+pythonpath = ["."]
+testpaths = ["tests"]

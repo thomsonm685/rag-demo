@@ -1,0 +1,122 @@
+<!doctype html>
+<!--
+  Filings — the immersive cut.
+
+  One continuous space travelled front to back, rather than a sequence of
+  panels. Static files, no build step. ES modules need an HTTP origin, so serve
+  the folder rather than opening the file directly:
+
+      npm run present:immersive       (from the repository root)
+      python3 -m http.server 8081 --directory docs/presentation-immersive
+
+  Then open http://localhost:8081/ . Append ?selftest=1 to log a DOM-level check
+  of the PDF export to the console — window.print() is modal and blocks
+  automation, so the document is asserted against the DOM instead.
+
+  Three.js is vendored in ./vendor. Nothing here loads code from a CDN: a dropped
+  connection must not blank the deck mid-talk.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Filings — an agentic research system for public SEC records</title>
+    <meta name="description" content="Michael Thomson · prepared for X Corp · December 2026" />
+
+    <!-- Type only. Every face has a real fallback stack, so a dead connection
+         costs the typeface and nothing else. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Oxanium:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    />
+
+    <link rel="stylesheet" href="./styles/immersive.css" />
+    <link rel="stylesheet" href="./styles/print.css" />
+
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three.module.js",
+          "three/addons/": "./vendor/"
+        }
+      }
+    </script>
+  </head>
+
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="topbar__identity">
+          <h1 class="topbar__title" id="deck-title">Filings</h1>
+          <p class="topbar__meta" id="deck-meta"></p>
+        </div>
+
+        <div class="topbar__spacer"></div>
+
+        <button type="button" class="control" id="prev" aria-label="Previous slide">&larr;</button>
+        <p class="counter" aria-hidden="true">
+          <strong id="position">1</strong> / <span id="total">0</span>
+        </p>
+        <button type="button" class="control" id="next" aria-label="Next slide">&rarr;</button>
+
+        <button
+          type="button"
+          class="control"
+          id="notes-toggle"
+          aria-expanded="false"
+          aria-controls="notes"
+        >
+          Notes <span class="mono" aria-hidden="true">N</span>
+        </button>
+
+        <details class="export">
+          <summary class="control control--primary">Export PDF</summary>
+          <div class="export__panel">
+            <label>
+              <input type="checkbox" id="export-notes" />
+              <span>Include speaker notes</span>
+            </label>
+            <label>
+              <input type="checkbox" id="export-handout" />
+              <span>Handout — two slides per page</span>
+            </label>
+            <button type="button" class="control control--primary" id="export">
+              Build and print
+            </button>
+            <p class="export__status" id="export-status" role="status"></p>
+          </div>
+        </details>
+      </header>
+
+      <main class="workspace">
+        <!-- The space. WebGL draws the objects; CSS3D stands the copy in it. -->
+        <section id="stage" aria-label="Presentation stage" tabindex="-1"></section>
+
+        <!-- The parallel semantic deck: read by assistive technology, and shown
+             as the presentation itself when WebGL is unavailable. -->
+        <div id="deck" role="region" aria-label="Slide content"></div>
+
+        <nav id="rail" aria-label="Slides"></nav>
+      </main>
+
+      <section class="notes" id="notes" aria-label="Speaker notes" hidden>
+        <h2>Speaker notes</h2>
+        <p id="notes-body"></p>
+      </section>
+    </div>
+
+    <p id="live" class="sr-only" role="status" aria-live="polite"></p>
+
+    <!-- The print document is generated here from the same content builders. -->
+    <div id="print-doc"></div>
+
+    <script type="module" src="./src/main.js"></script>
+    <noscript>
+      <p style="padding: 2rem">
+        This presentation needs JavaScript. The same content is in the PDF export.
+      </p>
+    </noscript>
+  </body>
+</html>

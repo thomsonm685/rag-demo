@@ -4,7 +4,7 @@
  */
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { postChat } from '../controllers/chatController.js';
+import { postChat, postChatStream } from '../controllers/chatController.js';
 import { chatValidation, validate } from '../middleware/validation.js';
 import { requireAuth } from '../auth/index.js';
 
@@ -21,5 +21,10 @@ const chatLimiter = rateLimit({
 });
 
 router.post('/', requireAuth, chatLimiter, chatValidation, validate, postChat);
+
+// The same guards in the same order, and deliberately the SAME limiter instance — a
+// second one would quietly double every user's hourly allowance, since both routes spend
+// the same Anthropic tokens.
+router.post('/stream', requireAuth, chatLimiter, chatValidation, validate, postChatStream);
 
 export default router;

@@ -71,7 +71,11 @@ export const updateProfile: RequestHandler = async (req, res) => {
 
 export const updateSettings: RequestHandler = async (req, res) => {
   const { userID } = req.params;
-  const { themePreference } = req.body as { themePreference: 'light' | 'dark' };
+  const { themePreference, defaultDepth, defaultReferences } = req.body as {
+    themePreference?: 'light' | 'dark';
+    defaultDepth?: 'brief' | 'standard' | 'deep';
+    defaultReferences?: number;
+  };
   const authUser = req.authUser!;
 
   if (authUser.id !== userID) {
@@ -79,11 +83,17 @@ export const updateSettings: RequestHandler = async (req, res) => {
     return;
   }
 
-  // themePreference is declared as an additionalField on the Better Auth user.
-  await getAuth().api.updateUser({
-    headers: fromNodeHeaders(req.headers),
-    body: { themePreference },
-  });
+  // All three are additionalFields on the Better Auth user. Only what was sent is
+  // written: spreading an undefined would clear a setting the caller never mentioned.
+  const changes = {
+    ...(themePreference && { themePreference }),
+    ...(defaultDepth && { defaultDepth }),
+    ...(defaultReferences !== undefined && { defaultReferences }),
+  };
 
-  res.status(200).json(successResponse({ themePreference }, 'Settings updated successfully'));
+  if (Object.keys(changes).length > 0) {
+    await getAuth().api.updateUser({ headers: fromNodeHeaders(req.headers), body: changes });
+  }
+
+  res.status(200).json(successResponse(changes, 'Settings updated successfully'));
 };

@@ -42,6 +42,14 @@ const envSchema = z
       emptyToUndefined,
       z.coerce.number().int().positive().default(120000),
     ),
+    // Writing a report is a different order of work from answering a question: the agent
+    // pulls whole filings — hundreds of thousands of characters — and writes a document
+    // over them. Two minutes is right for a chat turn and reliably too short for this,
+    // which presents as "the analysis service timed out" after the tokens were spent.
+    AGENT_REPORT_TIMEOUT_MS: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().positive().default(600000),
+    ),
 
     // S3 is optional: leave AWS_S3_BUCKET unset to run without object storage.
     // Credentials may be omitted entirely — the AWS SDK then falls back to its default

@@ -78,6 +78,20 @@ function buildAuth() {
           defaultValue: 'dark',
           input: true,
         },
+        // Where the ask controls start on a new device. Stored on the account rather
+        // than in the browser so the preference follows the person.
+        defaultDepth: {
+          type: 'string',
+          required: false,
+          defaultValue: 'standard',
+          input: true,
+        },
+        defaultReferences: {
+          type: 'number',
+          required: false,
+          defaultValue: 10,
+          input: true,
+        },
       },
     },
 

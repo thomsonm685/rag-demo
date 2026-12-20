@@ -60,11 +60,17 @@ type FetchInit = NonNullable<Parameters<typeof fetch>[1]>;
  */
 async function call<T>(
   path: string,
-  init: { method: string; body?: FetchInit['body']; headers?: FetchInit['headers'] },
+  init: {
+    method: string;
+    body?: FetchInit['body'];
+    headers?: FetchInit['headers'];
+    /** Overrides AGENT_TIMEOUT_MS for calls that are legitimately much slower. */
+    timeoutMs?: number;
+  },
 ): Promise<T> {
   const url = `${env.AGENT_URL}${path}`;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), env.AGENT_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), init.timeoutMs ?? env.AGENT_TIMEOUT_MS);
 
   let response: Response;
   try {
@@ -112,9 +118,75 @@ async function call<T>(
   return (await response.json()) as T;
 }
 
+/**
+ * The streaming twin of `chat()`. Returns the live response instead of a parsed body.
+ *
+ * `call<T>()` cannot be reused: it ends at `response.json()`, which waits for the last
+ * byte — exactly what streaming exists to avoid. What differs here is only the ending, so
+ * the signing, the URL and the error mapping stay identical by construction.
+ *
+ * The caller owns the returned `abort`. Without it, a reader that walks away leaves the
+ * agent generating tokens nobody will read, and paying for them.
+ */
+export async function chatStream(payload: {
+  messages: { role: string; content: string }[];
+  thread_id?: string;
+  depth?: 'brief' | 'standard' | 'deep';
+  references?: number;
+}): Promise<{ body: ReadableStream<Uint8Array>; abort: () => void }> {
+  const path = '/chat/stream';
+  const controller = new AbortController();
+
+  let response: Response;
+  try {
+    response = await fetch(`${env.AGENT_URL}${path}`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      headers: { 'content-type': 'application/json', ...signature('POST', path) },
+      signal: controller.signal,
+    });
+  } catch (err) {
+    logger.error({ err }, 'Agent unreachable for streaming chat');
+    throw new AppError('The analysis service is unavailable.', 503, 'AGENT_UNAVAILABLE');
+  }
+
+  // Failures here arrive before any frame, so they can still be a real status code. Once
+  // the body starts, the only way to report anything is an in-band event.
+  if (!response.ok || !response.body) {
+    const detail = await response
+      .json()
+      .then((body) => (body as { detail?: string })?.detail)
+      .catch(() => null);
+    const passThrough = new Set([400, 413, 422]);
+    throw new AppError(
+      detail ?? 'The analysis service rejected the request.',
+      passThrough.has(response.status) ? response.status : 502,
+      passThrough.has(response.status) ? 'AGENT_REJECTED_INPUT' : 'AGENT_ERROR',
+    );
+  }
+
+  return { body: response.body, abort: () => controller.abort() };
+}
+
+export function report(payload: {
+  message?: string;
+  messages?: { role: string; content: string }[];
+  document_ids?: string[];
+  depth?: 'brief' | 'standard' | 'deep';
+}): Promise<{ html: string }> {
+  return call<{ html: string }>('/report', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+    timeoutMs: env.AGENT_REPORT_TIMEOUT_MS,
+  });
+}
+
 export function chat(payload: {
   messages: { role: string; content: string }[];
   thread_id?: string;
+  depth?: 'brief' | 'standard' | 'deep';
+  references?: number;
 }): Promise<ChatReply> {
   return call<ChatReply>('/chat', {
     method: 'POST',
