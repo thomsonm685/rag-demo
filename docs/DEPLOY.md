@@ -1,8 +1,22 @@
 # Deploying Filings
 
 Everything runs on one host with `docker compose`: the React frontend, the Express
-API, the Python agent, MongoDB, and a Caddy front door that terminates TLS and
-serves the three presentation decks.
+API, the Python agent, and a Caddy front door that terminates TLS and serves the
+three presentation decks.
+
+The database is **MongoDB Atlas**, named in full by `MONGODB_URI` in
+`backend/.env`. There is no database container and no database state on the
+droplet, which makes the host disposable: rebuild it and nothing is lost.
+
+Each service reads its own env file, so a variable sits next to the service that
+uses it:
+
+| File            | Holds                                                                                                    |
+| --------------- | -------------------------------------------------------------------------------------------------------- |
+| `backend/.env`  | `MONGODB_URI`, `JWT_SECRET`, `BETTER_AUTH_SECRET`, `AGENT_SHARED_SECRET`, the document bucket, mail      |
+| `agent/.env`    | the model key, the vector bucket, LangSmith, `AGENT_SHARED_SECRET`                                       |
+| `frontend/.env` | build-time `VITE_*` only — never a secret, since Vite inlines them into the bundle the browser downloads |
+| `.env` (root)   | `SITE_ADDRESS` and `PUBLIC_URL`, the two values that say where this deployment lives                     |
 
 ---
 
@@ -17,7 +31,6 @@ The constraints that decide it:
   ~3 GB image and a slow first start.
 - Report generation runs in-process for up to **ten minutes**.
 - Chat answers stream as server-sent events — a long-lived, unbuffered connection.
-- MongoDB needs a disk that survives a restart.
 
 A plain always-on VM satisfies all four by default. Nothing clever is required.
 
@@ -74,25 +87,38 @@ cp .env.example .env
 ./scripts/bootstrap-env.sh
 ```
 
-`bootstrap-env.sh` fills in `JWT_SECRET`, `BETTER_AUTH_SECRET`,
-`AGENT_SHARED_SECRET` and `MONGO_PASSWORD` with random hex. It only writes values
-that are still empty or still a placeholder, so re-running it never clobbers a
-live secret.
+`bootstrap-env.sh` writes `JWT_SECRET`, `BETTER_AUTH_SECRET` and
+`AGENT_SHARED_SECRET` into the service files that need them. Each value is
+generated once per run and written identically everywhere it appears, so the two
+copies of `AGENT_SHARED_SECRET` cannot disagree. It only fills values that are
+empty or still a placeholder, so re-running never clobbers a live secret — and
+where one file already holds a value, the others adopt it rather than minting a
+new one.
 
-### 4. Fill in the rest of `.env` by hand
+It writes secrets and comments, nothing else. Everything else goes below the
+`--- everything else below, by hand ---` marker in each file.
 
-| Variable                                      | Value                                                     |
-| --------------------------------------------- | --------------------------------------------------------- |
-| `SITE_ADDRESS`                                | `filings.example.com` — bare hostname, no scheme          |
-| `PUBLIC_URL`                                  | `https://filings.example.com` — same host, with scheme    |
-| `OPENAI_API_KEY`                              | your key (or `ANTHROPIC_API_KEY`, matching `AGENT_MODEL`) |
-| `S3_VECTOR_BUCKET`                            | the embedding store                                       |
-| `AWS_S3_BUCKET`                               | the filing originals                                      |
-| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | credentials that can read both                            |
+### 4. Fill in the rest by hand
+
+| File           | Variable                                  | Value                                                  |
+| -------------- | ----------------------------------------- | ------------------------------------------------------ |
+| `.env`         | `SITE_ADDRESS`                            | `filings.example.com` — bare hostname, no scheme       |
+| `.env`         | `PUBLIC_URL`                              | `https://filings.example.com` — same host, with scheme |
+| `backend/.env` | `MONGODB_URI`                             | the full Atlas connection string, credentials included |
+| `backend/.env` | `AWS_S3_BUCKET` + credentials             | the filing originals                                   |
+| `agent/.env`   | `AGENT_MODEL`                             | `openai:gpt-5.5` or `anthropic:claude-sonnet-5`        |
+| `agent/.env`   | `OPENAI_API_KEY` _or_ `ANTHROPIC_API_KEY` | whichever matches `AGENT_MODEL`                        |
+| `agent/.env`   | `S3_VECTOR_BUCKET`, `S3_VECTOR_INDEX`     | the embedding store                                    |
+| `agent/.env`   | `AWS_S3_BUCKET` + credentials             | **the same bucket the backend names**                  |
 
 `SITE_ADDRESS` and `PUBLIC_URL` must name the same host. If they disagree,
 sign-in appears to succeed and then immediately logs you out, because the cookie
 is written for one origin and read from another.
+
+`AWS_S3_BUCKET` appears in both service files and the two must match: the agent
+writes each filing original to `documents/<id>` during ingest, and the backend
+reads those same objects for the viewer. Different values is a silent failure —
+the viewer simply finds nothing.
 
 ### 5. Start it
 
@@ -157,23 +183,26 @@ git pull
 docker compose logs -f backend
 docker compose logs -f agent
 
-# Back up the database
-docker compose exec -T mongo mongodump \
-  --username "$MONGO_USER" --password "$MONGO_PASSWORD" \
-  --authenticationDatabase admin --archive --gzip > backup-$(date +%F).gz
+# Restart one service after editing its env file
+docker compose up -d backend
 ```
 
-Back up `.env` with the database. A dump without the matching `JWT_SECRET` can be
-restored, but every report passcode in it will be unreadable.
+Database backups are Atlas's job, not this host's. Nothing here holds state
+except the Caddy certificates and the agent's cached embedding model, and both
+rebuild themselves.
+
+What this host does hold that cannot be rebuilt is `backend/.env`. Back it up off
+the server. An Atlas snapshot restored without the matching `JWT_SECRET` comes
+back with every report passcode unreadable.
 
 ---
 
 ## What is exposed
 
-Only Caddy publishes ports — `80`, `443`, and `443/udp` for HTTP/3. MongoDB, the
-API and the agent are reachable only on the private compose network, so the
-database is not exposed even if you never configure a firewall. `mongod` also runs
-with authentication enabled.
+Only Caddy publishes ports — `80`, `443`, and `443/udp` for HTTP/3. The API and
+the agent are reachable only on the private compose network. The database is not
+on this host at all; restrict access to it from the Atlas side, with an IP access
+list naming the droplet.
 
 If you want a firewall anyway:
 
@@ -189,7 +218,8 @@ ufw allow OpenSSH && ufw allow 80 && ufw allow 443 && ufw enable
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Caddy will not start, certificate errors               | DNS is not pointing at the box yet, or port 80 is blocked. Let's Encrypt rate-limits failures — fix DNS before retrying.                                                                          |
 | Sign-in succeeds then immediately logs out             | `PUBLIC_URL` and `SITE_ADDRESS` name different hosts.                                                                                                                                             |
-| Every question returns `AGENT_AUTH_FAILED`             | `AGENT_SHARED_SECRET` differs between the two containers. It comes from one `.env` key, so this means something overrode it.                                                                      |
+| Every question returns `AGENT_AUTH_FAILED`             | The `AGENT_SHARED_SECRET` in `backend/.env` and `agent/.env` have drifted apart. Re-run `./scripts/bootstrap-env.sh` — it reuses whichever value already exists rather than generating a new one. |
+| Backend exits on boot naming `MONGODB_URI`             | Atlas is refusing the connection, usually because the droplet's IP is not on the cluster's access list.                                                                                           |
 | Agent restarts, logs name a missing key                | `AGENT_MODEL` and the key you set disagree — `openai:…` needs `OPENAI_API_KEY`, `anthropic:…` needs `ANTHROPIC_API_KEY`.                                                                          |
 | Answers appear all at once instead of streaming        | Something is buffering `/api`. Check nothing was put in front of Caddy; the Caddyfile sets `flush_interval -1` and deliberately does not compress `/api`.                                         |
 | Shared report link says link and passcode do not match | Expected for an unknown link, a revoked link, or a wrong code — the endpoint gives one answer for all three on purpose. If a link that used to work now fails for everyone, `JWT_SECRET` changed. |

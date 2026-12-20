@@ -3,9 +3,14 @@
 #   cp .env.example .env && ./scripts/bootstrap-env.sh   # generate the secrets
 #   docker compose up -d --build
 #
-# Five services behind one TLS front door. Only Caddy publishes ports; everything
+# Four services behind one TLS front door. Only Caddy publishes ports; everything
 # else talks over the private compose network and is unreachable from outside the
 # box. See docs/DEPLOY.md for the runbook.
+#
+# Each service reads its own env file — backend/.env, agent/.env — rather than a
+# shared one, so a variable lives next to the service that uses it. The database
+# is MongoDB Atlas, named in full by MONGODB_URI in backend/.env; there is no
+# database container here and no database state on this host.
 #
 # Local development does NOT use this file — that is `npm run dev`.
 
@@ -33,97 +38,28 @@ services:
       - '443:443'
       - '443:443/udp' # HTTP/3
 
-  mongo:
-    image: mongo:7
-    restart: unless-stopped
-    # No published port. The database is reachable only from the compose network;
-    # exposing 27017 on a public host is an open database even behind a firewall
-    # rule you have to remember to add.
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-filings}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?set MONGO_PASSWORD in .env}
-    volumes:
-      - mongo-data:/data/db
-    healthcheck:
-      test:
-        [
-          'CMD',
-          'mongosh',
-          '--quiet',
-          '-u',
-          '${MONGO_USER:-filings}',
-          '-p',
-          '${MONGO_PASSWORD}',
-          '--authenticationDatabase',
-          'admin',
-          '--eval',
-          "db.adminCommand('ping')",
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
-
   backend:
     build:
       context: ./backend
     restart: unless-stopped
-    depends_on:
-      mongo:
-        condition: service_healthy
+    # Everything the API needs — MONGODB_URI, the three secrets, the buckets —
+    # comes from this one file. `environment:` below carries only what the
+    # deployment decides rather than the service: the compose hostname of the
+    # agent, and the public URL Caddy answers on.
+    env_file:
+      - ./backend/.env
     environment:
       NODE_ENV: production
       PORT: 3000
-      MONGODB_URI: mongodb://${MONGO_USER:-filings}:${MONGO_PASSWORD}@mongo:27017/filings?authSource=admin
-      LOG_LEVEL: ${LOG_LEVEL:-info}
+      AGENT_URL: http://agent:8000
 
-      # READ THIS BEFORE CHANGING IT.
-      #
-      # JWT_SECRET is not only session signing. Report passcodes are encrypted with
-      # a key derived from it (backend/src/models/Report.ts: sha256 of
-      # "report-passcode:" + JWT_SECRET). Rotate this value and every passcode on
-      # every report already shared becomes permanently undecryptable — the
-      # documents survive, the links stop opening, and nothing can recover them.
-      #
-      # Generate it once, back it up, and leave it alone.
-      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env — see docs/DEPLOY.md}
-
-      # Same origin as the app, because Caddy serves both from one hostname. That
-      # makes the session cookie first-party and takes CORS out of the picture.
+      # Same origin as the app, because Caddy serves both from one hostname —
+      # the session cookie is first-party and CORS never enters into it. Must
+      # match SITE_ADDRESS, or sign-in succeeds and then logs you straight back
+      # out, the cookie having been written for a different origin.
       FRONTEND_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env, e.g. https://filings.example.com}
       BETTER_AUTH_URL: ${PUBLIC_URL}
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
-      # The bundled mongo is a standalone, which cannot do transactions.
-      BETTER_AUTH_DB_TRANSACTIONS: ${BETTER_AUTH_DB_TRANSACTIONS:-false}
-      # Public sign-up stays off. Accounts are made with the `seed` service below.
-      AUTH_ALLOW_SIGNUP: ${AUTH_ALLOW_SIGNUP:-false}
-      AUTH_MIN_PASSWORD_LENGTH: ${AUTH_MIN_PASSWORD_LENGTH:-8}
 
-      # Where the Python agent answers. No depends_on, on purpose — the API must
-      # still serve auth, filings and saved threads when the agent is down or
-      # still pulling its embedding model.
-      AGENT_URL: ${AGENT_URL:-http://agent:8000}
-      # Must match the agent's value exactly, or every call 401s.
-      AGENT_SHARED_SECRET: ${AGENT_SHARED_SECRET:?set AGENT_SHARED_SECRET in .env}
-      AGENT_TIMEOUT_MS: ${AGENT_TIMEOUT_MS:-120000}
-      # Writing a report pulls whole filings and writes a document over them. Two
-      # minutes is right for a chat turn and reliably too short for this.
-      AGENT_REPORT_TIMEOUT_MS: ${AGENT_REPORT_TIMEOUT_MS:-600000}
-
-      # The document bucket: the filing originals, keyed documents/<id>. The agent
-      # writes it on ingest and the backend reads it for the viewer, so both must
-      # name the same bucket.
-      AWS_S3_BUCKET: ${AWS_S3_BUCKET:-}
-      AWS_REGION: ${AWS_REGION:-us-east-1}
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
-      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
-
-      APP_NAME: ${APP_NAME:-Filings}
-      # Empty by default → password-reset mail is logged, not sent.
-      RESEND_API_KEY: ${RESEND_API_KEY:-}
-      EMAIL_FROM: ${EMAIL_FROM:-Filings <onboarding@resend.dev>}
-      EMAIL_DRY_RUN: ${EMAIL_DRY_RUN:-false}
     healthcheck:
       test:
         [
@@ -141,36 +77,11 @@ services:
     build:
       context: ./agent
     restart: unless-stopped
-    environment:
-      # One variable picks the provider and the model. Both of these are read by
-      # the SDKs directly; the agent validates that the one matching AGENT_MODEL
-      # is actually set and fails with a specific message if it is not.
-      #   AGENT_MODEL=openai:gpt-5.5          → needs OPENAI_API_KEY
-      #   AGENT_MODEL=anthropic:claude-sonnet-5 → needs ANTHROPIC_API_KEY
-      AGENT_MODEL: ${AGENT_MODEL:-openai:gpt-5.5}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-
-      AGENT_SHARED_SECRET: ${AGENT_SHARED_SECRET:?set AGENT_SHARED_SECRET in .env}
-
-      # LangSmith tracing. Off unless LANGSMITH_TRACING is true.
-      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
-      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
-      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-}
-
-      # The embedding store. Separate from AWS_S3_BUCKET, which holds originals.
-      S3_VECTOR_BUCKET: ${S3_VECTOR_BUCKET:-}
-      S3_VECTOR_INDEX: ${S3_VECTOR_INDEX:-sec-filings}
-      AWS_S3_BUCKET: ${AWS_S3_BUCKET:-}
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-mukaj/fin-mpnet-base}
-      # Optional: the model is public. A token only lifts the anonymous rate
-      # limit, which matters when several containers pull it at once.
-      HF_TOKEN: ${HF_TOKEN:-}
-      AWS_REGION: ${AWS_REGION:-us-east-1}
-      AWS_DEFAULT_REGION: ${AWS_REGION:-us-east-1}
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
-      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+    # The model keys, the buckets, the LangSmith settings and the shared secret
+    # all live here. AGENT_SHARED_SECRET must be byte-identical to the copy in
+    # backend/.env; scripts/bootstrap-env.sh writes both from one value.
+    env_file:
+      - ./agent/.env
     volumes:
       # Persist the downloaded embedding model (~400MB) across restarts. Without
       # this every container start re-downloads it before answering anything.
@@ -212,22 +123,15 @@ services:
       context: ./backend
       target: tools
     profiles: [tools]
-    depends_on:
-      mongo:
-        condition: service_healthy
+    env_file:
+      - ./backend/.env
     environment:
       NODE_ENV: production
-      MONGODB_URI: mongodb://${MONGO_USER:-filings}:${MONGO_PASSWORD}@mongo:27017/filings?authSource=admin
-      JWT_SECRET: ${JWT_SECRET}
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
-      BETTER_AUTH_DB_TRANSACTIONS: ${BETTER_AUTH_DB_TRANSACTIONS:-false}
       FRONTEND_URL: ${PUBLIC_URL}
       BETTER_AUTH_URL: ${PUBLIC_URL}
-      AUTH_MIN_PASSWORD_LENGTH: ${AUTH_MIN_PASSWORD_LENGTH:-8}
     entrypoint: ['npx', 'tsx', 'scripts/seed-user.ts']
 
 volumes:
-  mongo-data:
   hf-cache:
   caddy-data:
   caddy-config:
