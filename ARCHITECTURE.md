@@ -206,7 +206,7 @@ If the value also needs to reach the Docker stack, add it to `docker-compose.yml
 backend service and to the **root** `.env.example`, which exists only for compose
 interpolation and configures nothing by itself.
 
-**Agent configuration does not belong here.** The Anthropic key, LangSmith credentials,
+**Agent configuration does not belong here.** The model key, LangSmith credentials,
 embedding model and vector bucket live in `agent/.env`.
 
 ### 3.4 Express 5 handles async errors for you
@@ -398,10 +398,15 @@ Agent-only config goes in `agent/.env` instead.
 | frontend | `npm run dev`                                     | Vite on **5173**, HMR, proxies `/api`                            |
 | frontend | `npm run build` / `npm run preview`               | Typecheck + bundle / serve the bundle                            |
 | frontend | `npm run typecheck` / `npm run lint` / `npm test` | Must all pass — CI runs them                                     |
-| root     | `docker compose up --build`                       | frontend **8080**, backend **3000**, mongo **27017**             |
+| root     | `docker compose up -d --build`                    | the whole stack behind Caddy on **80/443** — see docs/DEPLOY.md  |
 
-Ports: frontend dev **5173**, backend **3000**, agent **8000**, mongo **27017**, dockerized
-frontend **8080**.
+Ports in local development: frontend **5173**, backend **3000**, agent **8000**, mongo
+**27017**. The presentation decks are served by `npm run present` / `present:immersive` /
+`present:open` on **8080** / **8081** / **8082**.
+
+Under `docker compose` only Caddy is published, on **80**, **443** and **443/udp**;
+everything else is reachable only on the private compose network. There is no database
+container — the deployed database is MongoDB Atlas.
 
 ---
 
@@ -437,7 +442,8 @@ boot error.
 
 **`frontend/.env`** — `VITE_API_URL` (dev proxy target only; production uses same-origin `/api`).
 
-**`agent/.env`** — owned by the Python agent. Anthropic key, LangSmith, embeddings, vector
+**`agent/.env`** — owned by the Python agent. `AGENT_MODEL` and its matching key
+(`OPENAI_API_KEY` or `ANTHROPIC_API_KEY`), LangSmith, embeddings, vector
 bucket. Never duplicate these into `backend/.env`.
 
 Never commit `.env`. Only `VITE_`-prefixed vars reach the browser — and everything that
@@ -455,15 +461,17 @@ reaches the browser is public. Secrets belong in `backend/.env` or `agent/.env` 
 4. **Unused import in the frontend** → `noUnusedLocals` fails `npm run build`, so CI fails.
 5. **Hardcoding `http://localhost:3000` in frontend fetches** → works in dev, breaks in
    production and trips CORS.
-6. **`docker compose up` without `JWT_SECRET` set** → compose aborts by design
-   (`${JWT_SECRET:?...}`).
+6. **`docker compose up` without `SITE_ADDRESS` or `PUBLIC_URL` set** → compose aborts by
+   design (`${SITE_ADDRESS:?...}`), naming the variable rather than booting with a blank
+   hostname and failing at certificate issuance. The secrets themselves no longer pass
+   through compose at all; they arrive via each service's own `env_file`.
 7. **Adding a route after `notFoundHandler`** → every request to it 404s.
 8. **Mounting anything that parses a body before the Better Auth handler** → Better Auth
    receives an empty body and every sign-in fails. It must stay above `express.json()`.
 9. **`BETTER_AUTH_DB_TRANSACTIONS=true` against a standalone `mongod`** → every write fails
    with _"Transaction numbers are only allowed on a replica set member or mongos"_.
-   Transactions need a replica set; `docker compose up mongo` is a standalone. `npm run db`
-   runs a single-node replica set, so it supports them.
+   Transactions need a replica set. `npm run db` runs a single-node replica set locally, and
+   Atlas is a replica set, so both support them — a bare `mongod` does not.
 10. **Writing `/api/auth/*` instead of `/api/auth/*splat`** → Express 5 throws at startup.
 11. **A send failure never becomes a 500.** Email triggers swallow and log, so a broken
     Resend key is silent — run `npm run email:check` rather than waiting for a bug report.

@@ -14,6 +14,7 @@ import {
   type Depth,
 } from '@/lib/api.ts';
 import { streamChat, type Metrics, type Step } from '@/lib/stream.ts';
+import { nextPinned } from '@/lib/follow.ts';
 import { useSession } from '@/lib/auth-client.ts';
 import { Answer } from '@/components/Answer.tsx';
 import { AskControls } from '@/components/AskControls.tsx';
@@ -40,12 +41,22 @@ interface Entry extends ChatTurn {
 // entirely in a locked-down browser, and none of those should break the composer.
 const DEPTH_KEY = 'ask:depth';
 const REFERENCES_KEY = 'ask:references';
+const FOLLOW_KEY = 'ask:follow';
 
 function write(key: string, value: string): void {
   try {
     localStorage.setItem(key, value);
   } catch {
     // Private mode, or storage full. The choice still applies to this session.
+  }
+}
+
+function readFollow(): boolean {
+  try {
+    // Absent means "on": following the answer is what you want until you say otherwise.
+    return localStorage.getItem(FOLLOW_KEY) !== 'false';
+  } catch {
+    return true;
   }
 }
 
@@ -99,6 +110,7 @@ export function ChatPage() {
   // follows the person rather than the browser; this is the same value either way.
   const [depth, setDepth] = useState<Depth>(readDepth);
   const [references, setReferences] = useState<number>(readReferences);
+  const [follow, setFollow] = useState<boolean>(readFollow);
 
   // The account's defaults, adopted only when this browser has no stored choice of its
   // own. Same precedence rule the theme uses: an explicit local choice wins, because
@@ -135,6 +147,11 @@ export function ChatPage() {
   const [guided, setGuided] = useState(false);
   const [reporting, setReporting] = useState(false);
   const foot = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  /* Whether the view is still riding the bottom of the stream.
+     A ref, not state: it changes on every scroll event and nothing renders from it. */
+  const pinned = useRef(true);
+  const lastY = useRef(0);
   // Tokens buffer here between animation frames; the controller lets Stop cut the run.
   const pending = useRef('');
   const abortRef = useRef<AbortController | null>(null);
@@ -178,12 +195,37 @@ export function ChatPage() {
     ),
   ] as string[];
 
+  /* Scrolling up while an answer streams releases the pin; arriving back at the bottom
+     restores it. The rule itself lives in lib/follow.ts, where it is tested — the case
+     that breaks naive versions is the page's own smooth scroll, every frame of which is
+     far from the bottom. */
+  function onScroll(): void {
+    const el = scroller.current;
+    if (!el) return;
+    pinned.current = nextPinned(pinned.current, {
+      y: el.scrollTop,
+      lastY: lastY.current,
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+    });
+    lastY.current = el.scrollTop;
+  }
+
   // Keyed on the streaming entry's length too: during a stream the array length never
   // changes, so following the answer needs the growing text as a signal.
   const tail = history[history.length - 1];
   useEffect(() => {
+    if (!follow || !pinned.current) return;
     foot.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
-  }, [history.length, busy, tail?.content.length]);
+  }, [history.length, busy, tail?.content.length, follow]);
+
+  /* Turning following back on means going to the bottom, whatever happened before —
+     otherwise the checkbox appears to do nothing until the next token lands. */
+  useEffect(() => {
+    if (!follow) return;
+    pinned.current = true;
+    foot.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
+  }, [follow]);
 
   async function ask(question: string) {
     if (!question || busy) return;
@@ -364,14 +406,14 @@ export function ChatPage() {
 
       <AskControls
         depth={depth}
-        references={references}
         onDepth={(value) => {
           setDepth(value);
           write(DEPTH_KEY, value);
         }}
-        onReferences={(value) => {
-          setReferences(value);
-          write(REFERENCES_KEY, String(value));
+        follow={follow}
+        onFollow={(value) => {
+          setFollow(value);
+          write(FOLLOW_KEY, String(value));
         }}
         disabled={busy}
       />
@@ -438,7 +480,7 @@ export function ChatPage() {
         </div>
       )}
 
-      <div className="stream">
+      <div className="stream" ref={scroller} onScroll={onScroll}>
         <div className="measure mx-auto space-y-8 px-4 py-8">
           {history.map((entry, index) =>
             entry.role === 'user' ? (

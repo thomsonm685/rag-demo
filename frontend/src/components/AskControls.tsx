@@ -1,14 +1,21 @@
-import { DEPTHS, MAX_REFERENCES, MIN_REFERENCES, type Depth } from '@/lib/api.ts';
+import { DEPTHS, type Depth } from '@/lib/api.ts';
 
 /**
- * The two knobs that change how an answer is produced, sitting under the composer.
+ * The controls under the composer.
  *
- * Native range inputs rather than a slider primitive: only six shadcn components are in
- * this project and two Radix packages, so a slider would be a new dependency for two
- * controls. These are styled with the same tokens as everything else.
+ * Native inputs rather than a slider or checkbox primitive: only six shadcn components
+ * are in this project and two Radix packages, so either would be a new dependency for
+ * two controls. These are styled with the same tokens as everything else.
  *
- * Both are disabled mid-answer. Changing them while one is in flight would show a setting
- * the running request is not using, which reads as the control being broken.
+ * Depth is disabled mid-answer — changing it while a request is in flight would show a
+ * setting that request is not using, which reads as the control being broken. Following
+ * is not: it governs this page's scrolling, not the run, so it stays usable exactly when
+ * it is most wanted.
+ *
+ * The references control used to live here. It is hidden rather than removed: the value
+ * is still held and still sent, it simply cannot be changed from the UI while its
+ * ceiling is unreliable. Depth is the honest knob until then. Restoring it is a matter
+ * of putting the input back and passing the props through again.
  */
 
 const DEPTH_HINT: Record<Depth, string> = {
@@ -19,15 +26,15 @@ const DEPTH_HINT: Record<Depth, string> = {
 
 export function AskControls({
   depth,
-  references,
   onDepth,
-  onReferences,
+  follow,
+  onFollow,
   disabled,
 }: {
   depth: Depth;
-  references: number;
   onDepth: (value: Depth) => void;
-  onReferences: (value: number) => void;
+  follow: boolean;
+  onFollow: (value: boolean) => void;
   disabled?: boolean;
 }) {
   return (
@@ -54,38 +61,14 @@ export function AskControls({
         <span className="w-16 shrink-0 font-mono text-xs capitalize">{depth}</span>
       </label>
 
-      <label className="flex items-center gap-3">
-        <span className="label shrink-0">References</span>
+      <label className="flex cursor-pointer items-center gap-2">
         <input
-          type="range"
-          min={MIN_REFERENCES}
-          max={MAX_REFERENCES}
-          step={1}
-          value={references}
-          disabled={disabled}
-          onChange={(event) => onReferences(Number(event.target.value))}
-          aria-label="How many passages each search returns"
-          className="h-1 w-28 cursor-pointer appearance-none rounded-full bg-muted accent-primary disabled:opacity-40"
+          type="checkbox"
+          checked={follow}
+          onChange={(event) => onFollow(event.target.checked)}
+          className="size-3.5 cursor-pointer accent-primary"
         />
-        {/* Typeable as well as draggable. A slider is good for "a bit more" and bad for
-            "exactly 30", and the second is a reasonable thing to want. */}
-        <input
-          type="number"
-          min={MIN_REFERENCES}
-          max={MAX_REFERENCES}
-          step={1}
-          value={references}
-          disabled={disabled}
-          aria-label="Number of passages per search"
-          onChange={(event) => {
-            // Clamped on change rather than on blur: typing 500 should visibly become 50
-            // as you type, not silently differ from what was sent.
-            const typed = Number(event.target.value);
-            if (!Number.isFinite(typed)) return;
-            onReferences(Math.max(MIN_REFERENCES, Math.min(MAX_REFERENCES, Math.round(typed))));
-          }}
-          className="h-6 w-14 shrink-0 rounded-md border border-input bg-transparent px-1.5 text-center font-mono text-xs tabular-nums focus:border-primary focus:outline-none disabled:opacity-40"
-        />
+        <span className="label">Follow the answer</span>
       </label>
 
       <p className="label ml-auto hidden sm:block">{DEPTH_HINT[depth]}</p>

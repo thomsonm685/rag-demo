@@ -5,11 +5,11 @@ alongside every answer.
 
 Three processes:
 
-| Directory   | Language          | Responsibility                                                                |
-| ----------- | ----------------- | ----------------------------------------------------------------------------- |
-| `agent/`    | Python            | LangChain harness, Anthropic API, embeddings, S3 Vector Bucket, LangSmith     |
-| `backend/`  | Node 20+ / TS     | Express 5 + MongoDB: auth, document metadata, uploads, chat history, proxying |
-| `frontend/` | React 19 + Vite 6 | `/chat`, `/upload`, `/login`, `/document-analysis`                            |
+| Directory   | Language          | Responsibility                                                                      |
+| ----------- | ----------------- | ----------------------------------------------------------------------------------- |
+| `agent/`    | Python            | LangChain harness, OpenAI **or** Anthropic, embeddings, S3 Vector Bucket, LangSmith |
+| `backend/`  | Node 20+ / TS     | Express 5 + MongoDB: auth, document metadata, uploads, chat history, proxying       |
+| `frontend/` | React 19 + Vite 6 | `/chat`, `/filings`, `/reports`, `/share/:id`, `/account`, `/login`                 |
 
 `backend/` and `frontend/` are two independent npm projects — separate `package.json`,
 separate lockfile, separate `node_modules`, separate CI job. The repo root holds only
@@ -183,7 +183,7 @@ uses the same MongoDB connection the app already has, so nothing else is require
 
 **There is no public sign-up.** `/api/auth/sign-up/email` returns
 `EMAIL_PASSWORD_SIGN_UP_DISABLED` and the login page has no registration form, because an
-open endpoint here is an open door to an account that can spend Anthropic tokens.
+open endpoint here is an open door to an account that can spend model tokens.
 
 Create accounts from the backend:
 
@@ -511,37 +511,47 @@ check — and `npm run dev` stops rather than starting a server that can't conne
 ## Running everything in Docker
 
 ```bash
-JWT_SECRET=your-real-secret-of-32-plus-chars docker compose up --build
+cp .env.example .env            # SITE_ADDRESS and PUBLIC_URL
+./scripts/bootstrap-env.sh      # writes the shared secrets into the service files
+docker compose up -d --build
 ```
 
-Frontend → <http://localhost:8080>, backend → <http://localhost:3000>, Mongo →
-`mongodb://localhost:27017`.
+Four services behind one Caddy front door, which terminates TLS, proxies `/api`, serves
+the SPA, and serves the three presentation decks at `/decks/v1`, `/decks/v2`, `/decks/v3`.
+Only Caddy publishes ports — 80, 443, and 443/udp. The backend and the agent are reachable
+only on the private compose network.
 
 Each service builds from its own context — `backend/Dockerfile`, `frontend/Dockerfile`,
-`agent/Dockerfile`. There is no root Dockerfile and there should not be one; `docker-compose.yml`
-is the only root-level Docker artifact.
+`agent/Dockerfile`. There is no root Dockerfile and there should not be one;
+`docker-compose.yml` and `Caddyfile` are the only root-level deployment artifacts.
 
-### The agent service is opt-in
+**There is no database container.** The database is MongoDB Atlas, named in full by
+`MONGODB_URI` in `backend/.env`, so the host holds no database state and is disposable.
 
-```bash
-docker compose --profile agent up --build
-```
+**There is no root `.env` full of secrets.** Each service reads its own file through
+`env_file:`, and the root `.env` carries only the two values that describe where the
+deployment lives:
 
-It sits behind a profile because `agent/main.py` does not expose `app` yet — starting it
-today just crash-loops uvicorn. Everything else comes up without it, which is deliberate:
-the API must still serve auth and uploads when the agent is down, so nothing `depends_on`
-it. Remove the `profiles` key once the chat and health routes exist, and add a healthcheck
-against the health route in the same change.
+| File            | Holds                                                                                         |
+| --------------- | --------------------------------------------------------------------------------------------- |
+| `.env` (root)   | `SITE_ADDRESS`, `PUBLIC_URL`                                                                  |
+| `backend/.env`  | `MONGODB_URI`, `JWT_SECRET`, `BETTER_AUTH_SECRET`, `AGENT_SHARED_SECRET`, the document bucket |
+| `agent/.env`    | `AGENT_MODEL` and its key, the vector bucket, LangSmith, `AGENT_SHARED_SECRET`                |
+| `frontend/.env` | build-time `VITE_*` only — never a secret, since Vite inlines them into the bundle            |
 
-Two things the agent container needs:
+`AGENT_SHARED_SECRET` appears in two files and the copies must match exactly;
+`scripts/bootstrap-env.sh` writes both from a single generated value, and on a re-run
+adopts whichever value already exists rather than minting a new one.
 
-- `ANTHROPIC_API_KEY`, plus the LangSmith and S3-Vector-Bucket vars — see the agent block in
-  the root `.env.example`. They are **not** read from `backend/.env`.
-- The `hf-cache` volume, which persists the downloaded embedding model. `fin-mpnet-base` is
-  roughly 400MB; without the volume every container start downloads it again.
+Nothing `depends_on` the agent, deliberately: the API must still serve auth, filings and
+saved threads while the agent is down or still downloading its embedding model. The
+`hf-cache` volume persists that model (`fin-mpnet-base`, ~400 MB) across restarts.
 
-The backend reaches it at `AGENT_URL`, which is `http://agent:8000` inside the compose
-network and `http://localhost:8000` in local development.
+The backend reaches the agent at `AGENT_URL` — `http://agent:8000` inside the compose
+network, `http://localhost:8000` in local development.
+
+Full runbook, including the first-boot sequence and troubleshooting:
+**[docs/DEPLOY.md](docs/DEPLOY.md)**.
 
 ## Env vars
 
@@ -588,14 +598,33 @@ session cookie first-party.
 
 ### Agent (`agent/.env`)
 
-Owned by `agent/` — see its own README. The Anthropic key, LangSmith credentials, embedding
-model and vector bucket config live there, **not** in `backend/.env`. The backend's only
-knowledge of the agent is `AGENT_URL`.
+Owned by `agent/` — see [agent/README.md](agent/README.md). The model key, LangSmith
+credentials, embedding model and vector bucket config live there, **not** in
+`backend/.env`. The backend's only knowledge of the agent is `AGENT_URL` and the shared
+secret it signs with.
+
+One variable picks both provider and model:
+
+```
+AGENT_MODEL=openai:gpt-5.5             # needs OPENAI_API_KEY
+AGENT_MODEL=anthropic:claude-sonnet-5  # needs ANTHROPIC_API_KEY
+```
+
+The agent validates that the key matching `AGENT_MODEL` is present and names the missing
+one if it is not.
 
 ## Deployment
 
-| Piece      | Target                                                      |
-| ---------- | ----------------------------------------------------------- |
-| `frontend` | Vercel                                                      |
-| `backend`  | Heroku                                                      |
-| `agent`    | Heroku for the demo; RunPod / Fireworks or similar for prod |
+All three processes run on **one host** with `docker compose`, behind Caddy. The agent
+holds a ~400 MB embedding model in memory, reports run in-process for up to ten minutes,
+and chat answers stream as server-sent events — an always-on VM satisfies all three with
+no cold starts, where a serverless target satisfies none of them.
+
+| Piece      | Target                                                    |
+| ---------- | --------------------------------------------------------- |
+| everything | one DigitalOcean droplet, 4 vCPU / 8 GB, `docker compose` |
+| database   | MongoDB Atlas — not on the droplet                        |
+| TLS        | Caddy, automatic, no certbot                              |
+
+See **[docs/DEPLOY.md](docs/DEPLOY.md)** for why Cloudflare, RunPod and Bedrock were
+ruled out, and for the exact commands.

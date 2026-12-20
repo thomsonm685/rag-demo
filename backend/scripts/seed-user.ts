@@ -23,6 +23,23 @@ process.env.AUTH_MIN_PASSWORD_LENGTH ??= '6';
 
 const [emailArg, passwordArg, firstArg, lastArg] = process.argv.slice(2);
 
+/**
+ * The built-in defaults are a convenience for a laptop and a liability anywhere else:
+ * a known address with a seven-character password, on a host the internet can reach.
+ *
+ * `docker compose run --rm seed` with no arguments is an easy thing to type on a server,
+ * so refuse it there rather than quietly creating the account. NODE_ENV is `production`
+ * in the deployed image and unset locally, which is exactly the distinction wanted.
+ */
+if (process.env.NODE_ENV === 'production' && (!emailArg || !passwordArg)) {
+  console.error(
+    '\n✖ Refusing to seed the built-in demo account in production.\n' +
+      '  Pass an address and a password of your own:\n\n' +
+      "    docker compose run --rm seed you@firm.com 'a-long-password' Jane Doe\n",
+  );
+  process.exit(1);
+}
+
 const email = emailArg ?? 'dev@michaelbuildsapps.com';
 const password = passwordArg ?? 'test123';
 const firstName = firstArg ?? 'Michael';
