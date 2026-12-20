@@ -30,6 +30,11 @@ dependencies = [
     "boto3>=1.35.0",
     "langchain-text-splitters>=1.0.0",
     "sentence-transformers>=5.0.0",
+    # Declared directly only so [tool.uv.sources] below can point it at the CPU wheel
+    # index. uv applies a source to the project's own dependencies, not to something
+    # pulled in transitively — and torch arrives via sentence-transformers, so without
+    # this line the pin is silently ignored and the CUDA build is resolved anyway.
+    "torch>=2.15.0",
     # Tracing
     "langsmith>=0.16.0",
 ]
@@ -53,6 +58,29 @@ dev = [
 # uv to install the dependencies and skip building the project itself — which is also
 # what the Dockerfile assumes (`uv sync --no-install-project`).
 package = false
+
+# ---------------------------------------------------------------------------
+# Torch, from the CPU wheel index.
+# ---------------------------------------------------------------------------
+# `sentence-transformers` pulls `torch`, and PyPI's default `torch` wheel for Linux
+# x86_64 is the CUDA build: it drags in nineteen `nvidia-*` packages plus `triton`,
+# about 2.4 GB of GPU libraries. Nothing here runs on a GPU — embeddings are computed
+# on CPU by `fin-mpnet-base` — so every byte of that is downloaded, unpacked and
+# shipped in the image to sit unused.
+#
+# Pointing torch at PyTorch's own CPU index drops all of it. `explicit = true` keeps
+# the index scoped to the packages named in [tool.uv.sources] below, so nothing else
+# is silently resolved from somewhere other than PyPI.
+#
+# This has no effect on macOS or ARM, where the default wheel is already CPU-only.
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
 
 [tool.ruff]
 line-length = 100
